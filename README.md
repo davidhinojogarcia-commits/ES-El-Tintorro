@@ -11,3 +11,7 @@ Copia `.env.example` a `.env.local` y completa la configuración web de tu proye
 Activa la autenticación anónima para los enlaces personales y correo y contraseña para el administrador. El administrador debe tener su rol provisionado en Firestore. Los usuarios acceden al depósito y sus movimientos. El administrador también gestiona la configuración y los usuarios.
 
 Con el proyecto inicializado y una sesión autorizada de Firebase CLI, ejecuta `firebase deploy --only firestore:rules,hosting --project PROJECT_ID` desde la carpeta del proyecto tras compilar. El despliegue publica el contenido de `out/` y las reglas de acceso.
+
+## PWA 3.1.0
+
+Icono rojo propio generado en tamaños Android y Apple al compilar. El botón Instalar app abre el diálogo del navegador cuando está disponible. En Safari: Compartir > Añadir a pantalla de inicio > Abrir como app web si aparece. No se puede forzar la instalación. El service worker solo conserva una pantalla sin conexión; los datos privados no se almacenan en su caché. Los repostajes requieren internet. Antes de desplegar, verificar la compilación, reglas y acceso real por roles. No incluir archivos .env.local ni credenciales de administrador en este repositorio público.
