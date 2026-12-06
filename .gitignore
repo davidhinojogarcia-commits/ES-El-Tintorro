@@ -59,3 +59,6 @@ migration-report*.json
 
 # Initial setup tied to a specific administrator
 iniciar_tintorro.py
+
+# Credenciales temporales de GitHub Actions para Google Cloud
+gha-creds-*.json
