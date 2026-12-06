@@ -10,12 +10,20 @@ if [[ ! "$1" =~ ^[a-zA-Z0-9_-]{1,128}$ ]]; then echo "UID no válido"; exit 1; f
 export TINTORRO_ADMIN_UID="$1"
 export GOOGLE_CLOUD_PROJECT="$project"
 export GCLOUD_PROJECT="$project"
-command -v firebase >/dev/null || { echo "Se necesita Firebase CLI."; exit 1; }
-command -v gcloud >/dev/null || { echo "Se necesita Google Cloud CLI."; exit 1; }
-gcloud auth print-access-token >/dev/null
-gcloud auth application-default print-access-token >/dev/null || { echo "Autoriza las credenciales de aplicación en esta sesión de Cloud Shell."; exit 1; }
+if command -v firebase >/dev/null; then
+  firebase_cli=(firebase)
+else
+  firebase_cli=(npx --yes --package firebase-tools -- firebase)
+fi
+if [[ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ]]; then
+  test -r "$GOOGLE_APPLICATION_CREDENTIALS" || { echo "No se puede leer la credencial autorizada."; exit 1; }
+else
+  command -v gcloud >/dev/null || { echo "Se necesita una sesión de Google Cloud autorizada."; exit 1; }
+  gcloud auth print-access-token >/dev/null
+  gcloud auth application-default print-access-token >/dev/null || { echo "Autoriza las credenciales de aplicación en Cloud Shell: gcloud auth application-default login"; exit 1; }
+fi
 # Obtener los datos públicos del SDK desde el proyecto autorizado.
-firebase apps:sdkconfig WEB "$app" --project "$project" --json | node --input-type=module -e '
+"${firebase_cli[@]}" apps:sdkconfig WEB "$app" --project "$project" --non-interactive --json | node --input-type=module -e '
 import {readFileSync,writeFileSync} from "node:fs";
 const data=JSON.parse(readFileSync(0,"utf8"));
 const c=data.result?.sdkConfig;
@@ -27,6 +35,9 @@ writeFileSync(".env.local",Object.entries(pairs).map(([k,v])=>"NEXT_PUBLIC_FIREB
 npm ci
 npm test
 npm run build
+if [[ "${TINTORRO_VALIDATE_RULES:-0}" == 1 ]]; then
+  "${firebase_cli[@]}" emulators:exec --only firestore --project demo-tintorro "node --test tests/firestore.rules.mjs"
+fi
 # No publicar un paquete sin iconos y manifiesto.
 for f in index.html sw.js manifest.webmanifest apple-touch-icon.png icon-192.png icon-512.png icon-maskable-512.png; do test -s "out/$f"; done
 # Crear la configuración inicial solamente en un destino completamente vacío.
@@ -61,5 +72,5 @@ await db.runTransaction(async tx=>{
 });
 await db.terminate();
 NODE
-firebase deploy --only firestore:rules,hosting --project "$project" --non-interactive
+"${firebase_cli[@]}" deploy --only firestore:rules,hosting --project "$project" --non-interactive
 echo 'Despliegue finalizado. Comprueba https://es-el-tintorro.web.app/ y el acceso del responsable.'
