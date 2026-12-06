@@ -1,0 +1,39 @@
+name: Validar PWA
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      NEXT_PUBLIC_FIREBASE_API_KEY: demo-key
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: demo-tintorro.firebaseapp.com
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: demo-tintorro
+      NEXT_PUBLIC_FIREBASE_APP_ID: "1:123:web:demo"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Comprobar archivos PWA
+        run: |
+          test -f out/sw.js
+          test -f out/manifest.webmanifest
+          test -f out/apple-touch-icon.png
+          test -f out/icon-192.png
+          test -f out/icon-512.png
+          test -f out/icon-maskable-512.png
+      - name: Validar reglas con emulador aislado
+        run: npx --yes --package firebase-tools -- firebase emulators:exec --only firestore --project demo-tintorro "node --test tests/firestore.rules.mjs"
