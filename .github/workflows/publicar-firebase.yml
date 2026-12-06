@@ -1,0 +1,42 @@
+name: Publicar en Firebase Hosting
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: firebase-production-es-el-tintorro
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Comprobar autorización
+        env:
+          FIREBASE_AUTH: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ES_EL_TINTORRO }}
+          TINTORRO_ADMIN_UID: ${{ secrets.TINTORRO_ADMIN_UID }}
+        run: |
+          test -n "$FIREBASE_AUTH" || { echo "Falta autorización de Firebase en los secretos del repositorio."; exit 1; }
+          test -n "$TINTORRO_ADMIN_UID" || { echo "Falta el UID del administrador en los secretos del repositorio."; exit 1; }
+      - name: Autenticar Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: es-el-tintorro
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ES_EL_TINTORRO }}
+      - name: Validar y publicar
+        env:
+          TINTORRO_ADMIN_UID: ${{ secrets.TINTORRO_ADMIN_UID }}
+          TINTORRO_VALIDATE_RULES: "1"
+        run: |
+          bash -n scripts/publicar-firebase.sh
+          bash scripts/publicar-firebase.sh "$TINTORRO_ADMIN_UID"
