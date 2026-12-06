@@ -13,6 +13,7 @@ export GCLOUD_PROJECT="$project"
 command -v firebase >/dev/null || { echo "Se necesita Firebase CLI."; exit 1; }
 command -v gcloud >/dev/null || { echo "Se necesita Google Cloud CLI."; exit 1; }
 gcloud auth print-access-token >/dev/null
+gcloud auth application-default print-access-token >/dev/null || { echo "Autoriza las credenciales de aplicación en esta sesión de Cloud Shell."; exit 1; }
 # Obtener los datos públicos del SDK desde el proyecto autorizado.
 firebase apps:sdkconfig WEB "$app" --project "$project" --json | node --input-type=module -e '
 import {readFileSync,writeFileSync} from "node:fs";
@@ -31,14 +32,12 @@ for f in index.html sw.js manifest.webmanifest apple-touch-icon.png icon-192.png
 # Crear la configuración inicial solamente en un destino completamente vacío.
 # Si ya está inicializado, comprobar el responsable y conservar todos los datos.
 node --input-type=module <<'NODE'
-import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {initializeApp} from 'firebase-admin/app';
+import {initializeApp,applicationDefault} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
 import {getFirestore} from 'firebase-admin/firestore';
 const projectId='es-el-tintorro',uid=process.env.TINTORRO_ADMIN_UID;
-const credential={async getAccessToken(){return {access_token:execFileSync('gcloud',['auth','print-access-token'],{encoding:'utf8'}).trim(),expires_in:3000};}};
-const app=initializeApp({projectId,credential});
+const app=initializeApp({projectId,credential:applicationDefault()});
 const auth=getAuth(app),db=getFirestore(app);
 const user=await auth.getUser(uid);
 if(user.disabled||!user.email||!user.providerData.some(p=>p.providerId==='password'))throw Error('Cuenta de administrador no válida.');
