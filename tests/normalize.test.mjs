@@ -1,0 +1,7 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {normalize} from '../scripts/normalize.mjs';
+const owner='a1111111-1111-4111-8111-111111111111';
+const base=()=>({people:[{id:owner,name:'Responsable',active:1,link_version:1}],tank:[{capacity_ml:1000000,opening_ml:792000,stock_correction:-792000,used_correction:792000,price_mills:1260,owner_id:owner,station:'E.S. EL TINTORRO',started:1}],movements:[]});
+test('la resta es exacta y detecta la diferencia de saldo anterior',()=>{const r=normalize(base());assert.equal(r.report.stockL,208);assert.equal(r.report.legacyStockL,0);assert.equal(r.report.needsStockConfirmation,true);});
+test('cada repostaje se suma una vez y conserva importe',()=>{const x=base();x.movements.push({id:'b2222222-2222-4222-8222-222222222222',kind:'draw',person_id:owner,ml:10000,price_mills:1260,amount_cents:1260,created:2});const r=normalize(x);assert.equal(r.report.stockL,198);assert.equal(r.movements[0].cents,1260);assert.equal(r.tank.draws,1);});
+test('rechaza consumo superior a capacidad y datos duplicados',()=>{const x=base();x.tank[0].used_correction=1000001;assert.throws(()=>normalize(x));const y=base();y.people.push(y.people[0]);assert.throws(()=>normalize(y));});
+test('rechaza movimientos huérfanos',()=>{const x=base();x.movements.push({id:'b2222222-2222-4222-8222-222222222222',kind:'draw',person_id:'c3333333-3333-4333-8333-333333333333',ml:1000,price_mills:1260,amount_cents:126,created:2});assert.throws(()=>normalize(x));});

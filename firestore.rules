@@ -1,0 +1,40 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function auth() { return request.auth != null; }
+  function admin() { return auth() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+  function session() { return get(/databases/$(database)/documents/sessions/$(request.auth.uid)).data; }
+  function person(id) { return get(/databases/$(database)/documents/people/$(id)).data; }
+  function invite(id) { return get(/databases/$(database)/documents/invites/$(id)).data; }
+  function member() { return auth() && exists(/databases/$(database)/documents/sessions/$(request.auth.uid)) && person(session().personId).active == true && invite(session().personId).key == session().key && invite(session().personId).version == person(session().personId).linkVersion; }
+  function permitted() { return admin() || member(); }
+  function own(id) { return member() && session().personId == id; }
+  function tankBefore() { return get(/databases/$(database)/documents/tank/main).data; }
+  function tankAfter() { return getAfter(/databases/$(database)/documents/tank/main).data; }
+  function validTank(t) { return t.capacity is int && t.capacity > 0 && t.capacity <= 1000000000 && t.used is int && t.used >= 0 && t.used <= t.capacity && t.price is int && t.price > 0 && t.price <= 100000 && t.station is string && t.station.size() > 0 && t.station.size() <= 50; }
+  function movementAfter(id) { return getAfter(/databases/$(database)/documents/movements/$(id)).data; }
+  function pairedDraw(t) { return t.lastMovement is string && !exists(/databases/$(database)/documents/movements/$(t.lastMovement)) && movementAfter(t.lastMovement).kind == 'draw' && t.used == resource.data.used + movementAfter(t.lastMovement).ml && t.draws == resource.data.draws + 1 && t.diff(resource.data).affectedKeys().hasOnly(['used','draws','lastMovement']); }
+  function validDraw(id,m) { return m.keys().hasOnly(['kind','personId','name','ml','price','cents','created']) && m.keys().hasAll(['kind','personId','name','ml','price','cents','created']) && m.kind == 'draw' && m.personId is string && (admin() || own(m.personId)) && person(m.personId).active == true && m.name == person(m.personId).name && m.ml is int && m.ml > 0 && m.ml <= 1000000000 && m.price == tankBefore().price && m.cents is int && m.cents >= 0 && m.cents * 10000 <= m.ml * m.price + 5000 && (m.cents + 1) * 10000 > m.ml * m.price + 5000 && m.created == request.time && tankAfter().lastMovement == id && tankAfter().used == tankBefore().used + m.ml && tankAfter().draws == tankBefore().draws + 1 && tankAfter().diff(tankBefore()).affectedKeys().hasOnly(['used','draws','lastMovement']); }
+  match /admins/{uid} { allow get: if auth() && request.auth.uid == uid; }
+  match /sessions/{uid} {
+    allow get: if auth() && request.auth.uid == uid;
+    allow create,update: if auth() && request.auth.uid == uid && request.auth.token.firebase.sign_in_provider == 'anonymous' && request.resource.data.keys().hasOnly(['personId','key']) && request.resource.data.keys().hasAll(['personId','key']) && request.resource.data.personId is string && request.resource.data.key is string && request.resource.data.key.size() == 64 && person(request.resource.data.personId).active == true && invite(request.resource.data.personId).key == request.resource.data.key && invite(request.resource.data.personId).version == person(request.resource.data.personId).linkVersion;
+    allow delete: if auth() && request.auth.uid == uid;
+  }
+  match /people/{id} {
+    allow get: if admin() || own(id);
+    allow list: if admin();
+    allow create,update: if admin() && request.resource.data.keys().hasOnly(['name','active','linkVersion']) && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 50 && request.resource.data.active is bool && request.resource.data.linkVersion is int && request.resource.data.linkVersion > 0;
+  }
+  match /invites/{id} { allow read,write: if admin(); }
+  match /tank/main {
+    allow get: if permitted();
+    allow update: if validTank(request.resource.data) && ((admin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['station','capacity','used','price'])) || (permitted() && pairedDraw(request.resource.data)));
+  }
+  match /movements/{id} {
+    allow get: if admin() || (member() && (resource == null || resource.data.personId == session().personId));
+    allow list: if admin() || own(resource.data.personId);
+    allow create: if permitted() && validDraw(id,request.resource.data);
+  }
+ }
+}
