@@ -158,3 +158,27 @@ export function MeterSettings({view,refresh}:{view:View;refresh:()=>Promise<void
       <button className="btn primary" disabled={busy}>{busy?"Guardando…":"Guardar lectura"}</button>
     </form></section>;
 }
+
+export function CorrectDraw({record,onClose,onChanged}:{record:Movement;onClose:()=>void;onChanged:()=>void}){
+  const [value,setValue]=useState(String(record.ml/1000)),[confirm,setConfirm]=useState(false);
+  const [busy,setBusy]=useState(false),[error,setError]=useState("");
+  const ml=milli(value);
+  async function submit(cancel:boolean){
+    if(busy)return;
+    setBusy(true);setError("");
+    try{
+      await call("",{action:"correctDraw",id:record.id,revision:record.revision??0,ml,cancel});
+      onChanged();
+    }catch(e){setError(messageOf(e));}finally{setBusy(false);}
+  }
+  return <Dialog title={confirm?"¿Anular este repostaje?":"Corregir repostaje"} onClose={onClose} busy={busy}>
+    <p>{record.name} · {litres(record.ml)} L</p>
+    {confirm?<p>Se devolverán {litres(record.ml)} L al saldo del depósito y se retirará el importe del consumo de esta persona.</p>:
+      <><NumberField label="Litros correctos" unit="L" value={value} onChange={setValue}/>
+      {record.price!==null && ml!==null && <p>Importe corregido: {euro(amountCents(ml,record.price))}</p>}</>}
+    {error&&<ErrorNote>{error}</ErrorNote>}
+    <div className="actions">
+      <button className="btn primary" disabled={busy||(!confirm&&(ml===null||ml<=0||ml===record.ml||ml>MAX_VOLUME_ML))} onClick={()=>submit(confirm)}>{confirm?"Confirmar anulación":"Guardar corrección"}</button>
+      <button className="text-button" disabled={busy} onClick={()=>{setConfirm(!confirm);setError("");}}>{confirm?"Volver":"Anular repostaje"}</button>
+    </div></Dialog>;
+}

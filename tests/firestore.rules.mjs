@@ -37,3 +37,29 @@ test('el contador físico se comparte, solo el responsable lo calibra y el saldo
   await assertSucceeds(updateDoc(adminTank,{used:0,meterOffset:12460000}));
   strictEqual(await readMeter(),12460000);
 });
+
+function correct(db,patch,balance){
+  const batch=writeBatch(db);
+  batch.update(doc(db,'movements',id),{editedAt:serverTimestamp(),...patch});
+  batch.update(doc(db,'tank','main'),{lastMovement:id,...balance});
+  return batch.commit();
+}
+test('corrección y anulación propias con precio original y saldo coordinado',async()=>{
+  const db=dbOf('member');
+  await assertSucceeds(draw(db));
+  await assertSucceeds(updateDoc(doc(dbOf('admin'),'tank','main'),{price:1500}));
+  const edit={ml:12000,cents:1512,revision:1}, balance={used:804000,draws:1};
+  await assertFails(correct(db,{...edit,cents:1800},balance));
+  await assertFails(correct(db,edit,{...balance,used:803000}));
+  await assertFails(updateDoc(doc(db,'movements',id),{...edit,editedAt:serverTimestamp()}));
+  await assertSucceeds(correct(db,edit,balance));
+  await assertSucceeds(correct(db,{voided:true,revision:2},{used:792000,draws:0}));
+  await assertFails(correct(db,{voided:true,revision:3},{used:780000,draws:0}));
+});
+test('solo el administrador puede corregir el repostaje de otra persona',async()=>{
+  const admin=dbOf('admin');
+  await assertSucceeds(draw(admin,{personId:Q,name:'Responsable'}));
+  const patch={ml:5000,cents:630,revision:1},balance={used:797000,draws:1};
+  await assertFails(correct(dbOf('member'),patch,balance));
+  await assertSucceeds(correct(admin,patch,balance));
+});

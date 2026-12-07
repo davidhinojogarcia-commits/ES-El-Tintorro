@@ -24,6 +24,30 @@ service cloud.firestore {
   }
   function pairedDraw(t) { return t.lastMovement is string && !exists(/databases/$(database)/documents/movements/$(t.lastMovement)) && movementAfter(t.lastMovement).kind == 'draw' && t.used == resource.data.used + movementAfter(t.lastMovement).ml && t.draws == resource.data.draws + 1 && t.diff(resource.data).affectedKeys().hasOnly(['used','draws','lastMovement']); }
   function validDraw(id,m) { return m.keys().hasOnly(['kind','personId','name','ml','price','cents','created']) && m.keys().hasAll(['kind','personId','name','ml','price','cents','created']) && m.kind == 'draw' && m.personId is string && (admin() || own(m.personId)) && person(m.personId).active == true && m.name == person(m.personId).name && m.ml is int && m.ml > 0 && m.ml <= 1000000000 && m.price == tankBefore().price && m.cents is int && m.cents >= 0 && m.cents * 10000 <= m.ml * m.price + 5000 && (m.cents + 1) * 10000 > m.ml * m.price + 5000 && m.created == request.time && tankAfter().lastMovement == id && tankAfter().used == tankBefore().used + m.ml && tankAfter().draws == tankBefore().draws + 1 && tankAfter().diff(tankBefore()).affectedKeys().hasOnly(['used','draws','lastMovement']); }
+  function correctionBalance(id, old, updated, before, after) {
+    let cancel = updated.get('voided',false);
+    let delta = (cancel ? 0 : updated.ml) - old.ml;
+    return old.kind == 'draw' && !old.get('voided',false) && delta != 0 &&
+      updated.revision == old.get('revision',0) + 1 &&
+      after.lastMovement == id && after.used == before.used + delta &&
+      after.draws == before.draws - (cancel ? 1 : 0) && after.draws >= 0 &&
+      (!('meterOffset' in after) || after.used + after.meterOffset >= 0) &&
+      after.diff(before).affectedKeys().hasOnly(['lastMovement','used','draws']);
+  }
+  function pairedCorrection(t) {
+    let id = t.lastMovement;
+    let previous = get(/databases/$(database)/documents/movements/$(id)).data;
+    return correctionBalance(id,previous,movementAfter(id),resource.data,t);
+  }
+  function correctedFields(old,m) {
+    let changes = m.diff(old).affectedKeys();
+    return m.editedAt == request.time && (
+      (m.get('voided',false) == true && changes.hasOnly(['voided','revision','editedAt'])) ||
+      (changes.hasOnly(['ml','cents','revision','editedAt']) && m.ml is int && m.ml > 0 && m.ml <= 1000000000 &&
+        (m.price == null ? m.cents == null : m.cents is int && m.cents >= 0 &&
+         m.cents * 10000 <= m.ml * m.price + 5000 && (m.cents + 1) * 10000 > m.ml * m.price + 5000))
+    );
+  }
   match /admins/{uid} { allow get: if auth() && request.auth.uid == uid; }
   match /sessions/{uid} {
     allow get: if auth() && request.auth.uid == uid;
@@ -38,11 +62,13 @@ service cloud.firestore {
   match /invites/{id} { allow read,write: if admin(); }
   match /tank/main {
     allow get: if permitted();
-    allow update: if validTank(request.resource.data) && ((admin() && validAdminAdjustment(request.resource.data)) || (permitted() && pairedDraw(request.resource.data)));
+    allow update: if validTank(request.resource.data) && ((admin() && validAdminAdjustment(request.resource.data)) || (permitted() && (pairedDraw(request.resource.data) || pairedCorrection(request.resource.data))));
   }
   match /movements/{id} {
     allow get: if admin() || (member() && (resource == null || resource.data.personId == session().personId));
     allow list: if admin() || own(resource.data.personId);
+    allow update: if (admin() || own(resource.data.personId)) && correctedFields(resource.data,request.resource.data)
+      && correctionBalance(id,resource.data,request.resource.data,tankBefore(),tankAfter());
     allow create: if permitted() && validDraw(id,request.resource.data);
   }
  }

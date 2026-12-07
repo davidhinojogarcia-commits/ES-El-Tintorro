@@ -4,15 +4,15 @@ import {ArrowDownToLine, CalendarDays, Check, ClipboardList, Droplets, Fuel, Gau
 import {call,messageOf} from "@/lib/surtidor/client";
 import {EMPTY,euro,litres,localDate,type Cursor,type Member,type Movement,type View} from "@/lib/surtidor/model";
 import {Brand,Dialog,EmptyState,ErrorNote,Gate,Metrics,Receipt,Row,TankPanel,initial} from "./parts";
-import {Group,MovementForm,PersonDialog,MeterSettings,StationSettings,PriceForm,Setup,ShareDialog,type LinkInfo} from "./forms";
+import {CorrectDraw,Group,MovementForm,PersonDialog,MeterSettings,StationSettings,PriceForm,Setup,ShareDialog,type LinkInfo} from "./forms";
 
 type Tab="panel"|"history"|"people"|"settings";
-type Sheet= {type:"draw"|"fill"|"leave"} | {type:"receipt";record:Movement} | {type:"person";member:Member} | {type:"link";info:LinkInfo};
+type Sheet= {type:"draw"|"fill"|"leave"} | {type:"receipt"|"correct";record:Movement} | {type:"person";member:Member} | {type:"link";info:LinkInfo};
 const tabs=[{key:"panel" as const,label:"Depósito",icon:Gauge},{key:"history" as const,label:"Movimientos",icon:History},{key:"people" as const,label:"Usuarios",icon:Users},{key:"settings" as const,label:"Configuración",icon:SlidersHorizontal}];
 function Nav({tab,choose,owner,location}:{tab:Tab;choose:(k:Tab)=>void;owner:boolean;location:"top"|"bottom"}){
   return <nav className={"nav "+location} aria-label={location==="top"?"Navegación principal":"Navegación móvil"}>{tabs.filter(t=>owner||t.key==="panel"||t.key==="history").map(({key,label,icon:Icon})=><button key={key} type="button" className={tab===key?"current":""} aria-current={tab===key?"page":undefined} onClick={()=>choose(key)}><Icon size={19}/><span>{label}</span></button>)}</nav>;
 }
-function HistoryView({view,filter,setFilter}:{view:View;filter:string;setFilter:(v:string)=>void}){
+function HistoryView({view,filter,setFilter,onCorrect}:{onCorrect:(m:Movement)=>void;view:View;filter:string;setFilter:(v:string)=>void}){
   const [rows,setRows]=useState<Movement[]>([]),[next,setNext]=useState<Cursor|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
   const first=useRef(true),generation=useRef(0);
   const load=useCallback(async(cursor?:Cursor)=>{
@@ -29,12 +29,13 @@ function HistoryView({view,filter,setFilter}:{view:View;filter:string;setFilter:
   const m=view.members.find(x=>x.id===(filter||view.me));
   return <section className="card padded history-card"><div className="section-title"><h2>{filter?m?.name || "Participante":"Historial"}</h2>{view.role==="owner"&&<label className="filter"><span className="sr-only">Filtrar por persona</span><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="">Todas las personas</option>{view.members.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}</div>
   {(filter||view.role==="member")&&m&&<p className="ledger-totals">{litres(m.used)} L consumidos <span>·</span> {euro(m.cost)} en repostajes</p>}
-  {rows.map(x=><Row key={x.id} m={x}/>)}{!rows.length&&!busy&&!error&&<EmptyState title="Aún no hay movimientos">Los registros aparecerán aquí con su fecha e importe.</EmptyState>}
+  {rows.map(x=><div key={x.id}><Row m={x}/>{x.kind==="draw"&&<button className="text-button" onClick={()=>onCorrect(x)}>Corregir repostaje</button>}</div>)}{!rows.length&&!busy&&!error&&<EmptyState title="Aún no hay movimientos">Los registros aparecerán aquí con su fecha e importe.</EmptyState>}
   {busy&&<p className="hint" role="status">Cargando movimientos…</p>}{error&&<ErrorNote>{error} <button type="button" onClick={()=>load(rows.length&&next?next:undefined)} className="text-button">Reintentar</button></ErrorNote>}
   {next&&!busy&&!error&&<button className="btn secondary full" onClick={()=>load(next)}>Ver movimientos anteriores</button>}</section>;
 }
 export default function Surtidor(){
   const [view,setView]=useState<View|null>(null),[error,setError]=useState(""),[accessError,setAccessError]=useState(""),[tab,setTab]=useState<Tab>("panel"),[filter,setFilter]=useState(""),[sheet,setSheet]=useState<Sheet|null>(null),[refreshing,setRefreshing]=useState(false);
+  const [historyVersion,setHistoryVersion]=useState(0);
   const requestId=useRef(0),joinPending=useRef<string|null>(null);
   const refresh=useCallback(async()=>{
     const version=++requestId.current;
@@ -71,11 +72,11 @@ export default function Surtidor(){
     {error&&<ErrorNote>{error} <button className="text-button" onClick={doRefresh}>Reintentar</button></ErrorNote>}
     {tab==="panel"&&<div className="board"><div className="board-main"><TankPanel view={view} onDraw={()=>setSheet({type:"draw"})}/><Metrics view={view}/>{view.role==="member"&&mine&&<section className="card personal-line"><span className="icon-tile"><UserRound size={20}/></span><div><h3>Mi consumo acumulado</h3><span>{litres(mine.used)} L · {euro(mine.cost)}</span></div></section>}</div><div className="board-side"><section className="card padded"><div className="section-title"><h2>{owner?"Últimos movimientos":"Mis últimos repostajes"}</h2><button className="text-button" onClick={()=>goHistory()}>Ver todos</button></div>{view.movements.length?view.movements.slice(0,4).map(m=><Row key={m.id} m={m}/>):<EmptyState title="Sin movimientos todavía">Aquí aparecerá el primer registro del surtidor.</EmptyState>}</section>
     </div></div>}
-    {tab==="history"&&<HistoryView view={view} filter={filter} setFilter={setFilter}/>}
+    {tab==="history"&&<HistoryView key={historyVersion} onCorrect={record=>setSheet({type:"correct",record})} view={view} filter={filter} setFilter={setFilter}/>}
     {tab==="people"&&owner&&<Group view={view} onRefresh={refresh} onLink={info=>setSheet({type:"link",info})} onPerson={member=>setSheet({type:"person",member})}/>}
     {tab==="settings"&&owner&&<div className="group-grid"><MeterSettings key={String(view.tank.meter)+"-"+view.tank.draws} view={view} refresh={refresh}/><StationSettings view={view} refresh={refresh}/><PriceForm view={view} refresh={refresh}/><section className="card padded tank-info"><span className="icon-tile"><Gauge size={22}/></span><h2>Datos del depósito</h2><dl className="details"><div><dt>Capacidad</dt><dd>{litres(view.tank.capacity)} L</dd></div><div><dt>Existencias iniciales</dt><dd>{litres(view.tank.opening)} L</dd></div><div><dt>Entregas recibidas</dt><dd>{litres(view.tank.loads)} L</dd></div><div><dt>Total consumido</dt><dd>{litres(view.tank.used)} L</dd></div><div><dt>Disponible</dt><dd>{litres(view.tank.stock)} L</dd></div></dl></section></div>}
     </main>}
     {ready&&<Nav tab={tab} choose={choose} owner={owner} location="bottom"/>}
-    {sheet&&view&&((sheet.type==="draw"||(owner&&sheet.type==="fill"))&&view.tank?<MovementForm kind={sheet.type} view={view} onClose={()=>setSheet(null)} onSaved={onSaved} refresh={refresh}/>:sheet.type==="receipt"?<Receipt m={sheet.record} onDone={()=>setSheet(null)}/>:sheet.type==="link"&&owner?<ShareDialog info={sheet.info} onClose={()=>setSheet(null)}/>:sheet.type==="person"&&owner?<PersonDialog member={sheet.member} ownerId={view.me} onClose={()=>setSheet(null)} onRefresh={refresh} onLink={info=>setSheet({type:"link",info})} onHistory={()=>goHistory(sheet.member.id)}/>:sheet.type==="leave"?<Dialog title="Salir de este perfil" onClose={()=>setSheet(null)}><p className="dialog-copy">{owner?"Para volver a administrar el surtidor, inicia sesión con tu cuenta.":`Para volver a repostar como ${view.display}, abre otra vez tu enlace personal.`}</p><div className="actions"><button className="btn secondary" onClick={()=>setSheet(null)}>Cancelar</button><button className="btn primary" onClick={async()=>{try{await call("",{action:"leave"});setSheet(null);setTab("panel");await refresh();}catch(e){setSheet(null);setError(messageOf(e));}}}>Salir del perfil</button></div></Dialog>:null)}
+    {sheet&&view&&((sheet.type==="draw"||(owner&&sheet.type==="fill"))&&view.tank?<MovementForm kind={sheet.type} view={view} onClose={()=>setSheet(null)} onSaved={onSaved} refresh={refresh}/>:sheet.type==="correct"?<CorrectDraw record={sheet.record} onClose={()=>setSheet(null)} onChanged={()=>{setSheet(null);void refresh().finally(()=>setHistoryVersion(v=>v+1)).catch(()=>{});}}/>:sheet.type==="receipt"?<Receipt onCorrect={()=>setSheet({type:"correct",record:sheet.record})} m={sheet.record} onDone={()=>setSheet(null)}/>:sheet.type==="link"&&owner?<ShareDialog info={sheet.info} onClose={()=>setSheet(null)}/>:sheet.type==="person"&&owner?<PersonDialog member={sheet.member} ownerId={view.me} onClose={()=>setSheet(null)} onRefresh={refresh} onLink={info=>setSheet({type:"link",info})} onHistory={()=>goHistory(sheet.member.id)}/>:sheet.type==="leave"?<Dialog title="Salir de este perfil" onClose={()=>setSheet(null)}><p className="dialog-copy">{owner?"Para volver a administrar el surtidor, inicia sesión con tu cuenta.":`Para volver a repostar como ${view.display}, abre otra vez tu enlace personal.`}</p><div className="actions"><button className="btn secondary" onClick={()=>setSheet(null)}>Cancelar</button><button className="btn primary" onClick={async()=>{try{await call("",{action:"leave"});setSheet(null);setTab("panel");await refresh();}catch(e){setSheet(null);setError(messageOf(e));}}}>Salir del perfil</button></div></Dialog>:null)}
   </div>;
 }

@@ -1,6 +1,6 @@
 export type Member = { id: string; name: string; active: number; used: number; cost: number; draws: number };
 export type Tank = { station:string; capacity: number; opening: number; price: number; stock: number; meter: number | null; used: number; loads: number; draws: number; started: number; viewerOwner: string };
-export type Movement = { id: string; kind: "draw" | "fill"; personId: string; name: string; ml: number; price: number | null; cents: number | null; created: number };
+export type Movement = { revision?: number; id: string; kind: "draw" | "fill"; personId: string; name: string; ml: number; price: number | null; cents: number | null; created: number };
 export type Cursor = { time: number; id: string };
 export type View = { station?:string; role: "guest" | "owner" | "member"; me: string | null; display: string; tank: Tank | null; members: Member[]; movements: Movement[]; next: Cursor | null };
 export const FIRST_CAPACITY_L = 1000;

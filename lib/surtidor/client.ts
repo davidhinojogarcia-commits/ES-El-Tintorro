@@ -19,8 +19,8 @@ async function actor():Promise<Actor|null>{
   const s=await getDocFromServer(doc(db,'sessions',uid));if(!s.exists())return null;
   const id=s.data().personId;try{const p=await getDocFromServer(doc(db,'people',id));if(p.exists())return {role:'member',id,name:p.data().name};}catch(e){if(!permission(e))throw e;}return null;
 }
-function movementOf(id:string,d:DocumentData):Movement{return {id,kind:d.kind,personId:d.personId,name:d.name,ml:d.ml,price:d.price,cents:d.cents,created:d.created instanceof Timestamp?d.created.toMillis():d.created};}
-async function movements(a:Actor,filter?:string):Promise<Movement[]>{const {db}=firebase();const who=a.role==='member'?a.id:filter;const c=collection(db,'movements');const snap=await getDocsFromServer(who?query(c,where('personId','==',who)):c);return snap.docs.map(x=>movementOf(x.id,x.data())).sort((x,y)=>y.created-x.created||y.id.localeCompare(x.id));}
+function movementOf(id:string,d:DocumentData):Movement{return {revision:d.revision??0,id,kind:d.kind,personId:d.personId,name:d.name,ml:d.ml,price:d.price,cents:d.cents,created:d.created instanceof Timestamp?d.created.toMillis():d.created};}
+async function movements(a:Actor,filter?:string):Promise<Movement[]>{const {db}=firebase();const who=a.role==='member'?a.id:filter;const c=collection(db,'movements');const snap=await getDocsFromServer(who?query(c,where('personId','==',who)):c);return snap.docs.filter(x=>x.data().voided!==true).map(x=>movementOf(x.id,x.data())).sort((x,y)=>y.created-x.created||y.id.localeCompare(x.id));}
 function page(rows:Movement[],params?:URLSearchParams){const id=params?.get('id'),time=Number(params?.get('time'));if(id)rows=rows.filter(x=>x.created<time||(x.created===time&&x.id<id));const visible=rows.slice(0,35),last=visible.at(-1);return {movements:visible,next:rows.length>35&&last?{time:last.created,id:last.id}:null};}
 async function read(a:Actor):Promise<View>{const {db}=firebase();const [t,p,rows]=await Promise.all([getDocFromServer(doc(db,'tank','main')),a.role==='owner'?getDocsFromServer(collection(db,'people')):getDocFromServer(doc(db,'people',a.id)),movements(a)]);const data=t.data();if(!data)return fail(409,'No se ha restaurado el depósito.');const tank:Tank={station:data.station,capacity:data.capacity,opening:data.opening,price:data.price,stock:data.capacity-data.used,meter:data.meterOffset == null ? null : data.meterOffset + data.used,used:data.used,loads:data.loads,draws:data.draws,started:data.started,viewerOwner:data.viewerOwner};const docs='docs' in p?p.docs:[p];const members:Member[]=docs.map(x=>{const d=x.data()!;const own=rows.filter(m=>m.kind==='draw'&&m.personId===x.id);return {id:x.id,name:d.name,active:d.active?1:0,used:own.reduce((n,m)=>n+m.ml,0),cost:own.reduce((n,m)=>n+(m.cents??0),0),draws:own.length};}).sort((x,y)=>y.active-x.active||x.name.localeCompare(y.name,'es'));return {role:a.role,me:a.id,display:a.name,tank,members,...page(rows)};}
 async function execute(path:string,input?:Record<string,unknown>):Promise<unknown>{
@@ -44,6 +44,29 @@ async function execute(path:string,input?:Record<string,unknown>):Promise<unknow
       const [ts,ps]=await Promise.all([tx.get(tr),tx.get(pr)]);const t=ts.data(),p=ps.data();if(!t||!p?.active)return fail(409,'Acceso no disponible.');if(t.price!==price)return fail(409,'Ha cambiado el precio por litro.');if(ml>t.capacity-t.used)return fail(409,'No quedan esos litros en el depósito.');
       const cents=amountCents(ml,price);const m={kind:'draw' as const,personId,name:p.name,ml,price,cents};tx.set(mr,{...m,created:serverTimestamp()});tx.update(tr,{used:t.used+ml,draws:t.draws+1,lastMovement:id});return null;
     });return {receipt:receipt??movementOf(id,(await getDocFromServer(mr)).data()!)};
+  }
+  if(action==='correctDraw'){
+    const id=String(input.id);
+    if(!uuid.test(id))return fail(400,'Repostaje desconocido.');
+    const ref=doc(db,'movements',id);
+    await runTransaction(db,async tx=>{
+      const [movement,tank]=await Promise.all([tx.get(ref),tx.get(tr)]);
+      const m=movement.data(), t=tank.data();
+      if(!m || !t || m.kind!=='draw' || (a.role!=='owner' && m.personId!==a.id))
+        return fail(403,'Solo puedes corregir tus repostajes.');
+      if(m.voided || (m.revision??0)!==input.revision)
+        return fail(409,'Este repostaje ya ha cambiado. Cierra y actualiza Movimientos.');
+      const cancel=input.cancel===true;
+      const ml=cancel?0:int(input.ml,1,MAX_VOLUME_ML);
+      if(ml===m.ml)return;
+      const used=t.used+ml-m.ml, draws=t.draws-(cancel?1:0);
+      if(used<0 || used>t.capacity || draws<0 || (t.meterOffset!=null && used+t.meterOffset<0))
+        return fail(409,'La corrección dejaría un saldo fuera de rango. Consulta al responsable.');
+      const patch=cancel?{voided:true}:{ml,cents:m.price==null?null:amountCents(ml,m.price)};
+      tx.update(ref,{...patch,revision:(m.revision??0)+1,editedAt:serverTimestamp()});
+      tx.update(tr,{used,draws,lastMovement:id});
+    });
+    return {ok:true};
   }
   if(a.role!=='owner')return fail(403,'Solo el administrador puede realizar esta operación.');
   if(action==='meter'){
