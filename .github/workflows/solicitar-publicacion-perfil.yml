@@ -1,0 +1,17 @@
+name: Solicitar publicación del perfil instalado
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/solicitar-publicacion-perfil.yml']
+permissions: {}
+jobs:
+  solicitar:
+    if: github.event.head_commit.message == 'Solicitar la publicación puntual de la corrección del perfil instalado'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Ejecutar la publicación existente de Hosting
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run publicar-firebase.yml --repo davidhinojogarcia-commits/ES-El-Tintorro --ref main
