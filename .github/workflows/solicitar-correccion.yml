@@ -1,0 +1,22 @@
+name: Solicitar publicación de correcciones
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/solicitar-correccion.yml']
+permissions: {}
+jobs:
+  solicitar:
+    if: github.repository_id == '1485951139' && github.event.before == '10f96587f0e78ca915cf7b66ecd43f8fa66f52e8' && github.event.head_commit.message == 'Publicar en Hosting con las reglas ya activas'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Lanzar una sola publicación de Hosting sobre la revisión aprobada
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/davidhinojogarcia-commits/ES-El-Tintorro/git/ref/heads/main --jq .object.sha)" = "$GITHUB_SHA"
+          gh workflow run publicar-firebase.yml --repo davidhinojogarcia-commits/ES-El-Tintorro --ref main -f publicar_reglas=false
