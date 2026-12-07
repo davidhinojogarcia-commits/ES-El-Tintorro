@@ -134,3 +134,27 @@ export function StationSettings({view,refresh}:{view:View;refresh:()=>Promise<vo
     {notice&&<p role="status">{notice}</p>}{error&&<ErrorNote>{error}</ErrorNote>}
     <button type="button" className="text-button" disabled={busy} onClick={async()=>{setBusy(true);try{await reload();setError("");setNotice("Datos actualizados.");}catch(e){setError(messageOf(e));}finally{setBusy(false);}}}>Recargar valores actuales</button></section>;
 }
+
+export function MeterSettings({view,refresh}:{view:View;refresh:()=>Promise<void>}) {
+  const tank=view.tank!;
+  const [value,setValue]=useState(tank.meter===null?"":String(tank.meter/1000));
+  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[saved,setSaved]=useState(false);
+  async function save(e:FormEvent){
+    e.preventDefault();
+    const reading=milli(value);
+    if(reading===null){setError("Introduce los litros con hasta tres decimales.");return;}
+    setBusy(true);setError("");setSaved(false);
+    try{
+      await call("",{action:"meter",value:reading,previous:tank.meter,draws:tank.draws});
+      setSaved(true);await refresh();
+    }catch(e){setError(messageOf(e));}finally{setBusy(false);}
+  }
+  return <section className="card padded"><h2>Contador del surtidor</h2>
+    <form className="form" onSubmit={save}>
+      <NumberField label="Lectura actual del contador físico" unit="L" value={value}
+        onChange={v=>{setValue(v);setSaved(false);}} hint="Copia los litros que marca el surtidor. Cada repostaje se sumará a esta lectura."/>
+      {error&&<ErrorNote>{error} <button type="button" className="text-button" onClick={()=>void refresh().catch(e=>setError(messageOf(e)))}>Recargar depósito</button></ErrorNote>}
+      {saved&&<p role="status">Lectura guardada.</p>}
+      <button className="btn primary" disabled={busy}>{busy?"Guardando…":"Guardar lectura"}</button>
+    </form></section>;
+}

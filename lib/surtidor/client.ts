@@ -22,7 +22,7 @@ async function actor():Promise<Actor|null>{
 function movementOf(id:string,d:DocumentData):Movement{return {id,kind:d.kind,personId:d.personId,name:d.name,ml:d.ml,price:d.price,cents:d.cents,created:d.created instanceof Timestamp?d.created.toMillis():d.created};}
 async function movements(a:Actor,filter?:string):Promise<Movement[]>{const {db}=firebase();const who=a.role==='member'?a.id:filter;const c=collection(db,'movements');const snap=await getDocsFromServer(who?query(c,where('personId','==',who)):c);return snap.docs.map(x=>movementOf(x.id,x.data())).sort((x,y)=>y.created-x.created||y.id.localeCompare(x.id));}
 function page(rows:Movement[],params?:URLSearchParams){const id=params?.get('id'),time=Number(params?.get('time'));if(id)rows=rows.filter(x=>x.created<time||(x.created===time&&x.id<id));const visible=rows.slice(0,35),last=visible.at(-1);return {movements:visible,next:rows.length>35&&last?{time:last.created,id:last.id}:null};}
-async function read(a:Actor):Promise<View>{const {db}=firebase();const [t,p,rows]=await Promise.all([getDocFromServer(doc(db,'tank','main')),a.role==='owner'?getDocsFromServer(collection(db,'people')):getDocFromServer(doc(db,'people',a.id)),movements(a)]);const data=t.data();if(!data)return fail(409,'No se ha restaurado el depósito.');const tank:Tank={station:data.station,capacity:data.capacity,opening:data.opening,price:data.price,stock:data.capacity-data.used,used:data.used,loads:data.loads,draws:data.draws,started:data.started,viewerOwner:data.viewerOwner};const docs='docs' in p?p.docs:[p];const members:Member[]=docs.map(x=>{const d=x.data()!;const own=rows.filter(m=>m.kind==='draw'&&m.personId===x.id);return {id:x.id,name:d.name,active:d.active?1:0,used:own.reduce((n,m)=>n+m.ml,0),cost:own.reduce((n,m)=>n+(m.cents??0),0),draws:own.length};}).sort((x,y)=>y.active-x.active||x.name.localeCompare(y.name,'es'));return {role:a.role,me:a.id,display:a.name,tank,members,...page(rows)};}
+async function read(a:Actor):Promise<View>{const {db}=firebase();const [t,p,rows]=await Promise.all([getDocFromServer(doc(db,'tank','main')),a.role==='owner'?getDocsFromServer(collection(db,'people')):getDocFromServer(doc(db,'people',a.id)),movements(a)]);const data=t.data();if(!data)return fail(409,'No se ha restaurado el depósito.');const tank:Tank={station:data.station,capacity:data.capacity,opening:data.opening,price:data.price,stock:data.capacity-data.used,meter:data.meterOffset == null ? null : data.meterOffset + data.used,used:data.used,loads:data.loads,draws:data.draws,started:data.started,viewerOwner:data.viewerOwner};const docs='docs' in p?p.docs:[p];const members:Member[]=docs.map(x=>{const d=x.data()!;const own=rows.filter(m=>m.kind==='draw'&&m.personId===x.id);return {id:x.id,name:d.name,active:d.active?1:0,used:own.reduce((n,m)=>n+m.ml,0),cost:own.reduce((n,m)=>n+(m.cents??0),0),draws:own.length};}).sort((x,y)=>y.active-x.active||x.name.localeCompare(y.name,'es'));return {role:a.role,me:a.id,display:a.name,tank,members,...page(rows)};}
 async function execute(path:string,input?:Record<string,unknown>):Promise<unknown>{
   const {db,auth}=firebase();await auth.authStateReady();
   if(input?.action==='join'){
@@ -46,11 +46,22 @@ async function execute(path:string,input?:Record<string,unknown>):Promise<unknow
     });return {receipt:receipt??movementOf(id,(await getDocFromServer(mr)).data()!)};
   }
   if(a.role!=='owner')return fail(403,'Solo el administrador puede realizar esta operación.');
+  if(action==='meter'){
+    await runTransaction(db,async tx=>{
+      const tank=(await tx.get(tr)).data()!;
+      const reading=tank.meterOffset == null ? null : tank.used + tank.meterOffset;
+      if(reading!==input.previous || tank.draws!==input.draws)
+        return fail(409,'Hay una lectura más reciente. Recarga el depósito antes de ajustar el contador.');
+      const value=int(input.value,0,9_999_999_999);
+      tx.update(tr,{meterOffset:value-tank.used});
+    });
+    return {ok:true};
+  }
   if(action==='station'||action==='price'||action==='balances'){
     await runTransaction(db,async tx=>{const t=(await tx.get(tr)).data()!;
       if(action==='station'){if(t.station!==input.previous)return fail(409,'El nombre ha cambiado.');tx.update(tr,{station:nameOf(input.station)});}
       else if(action==='price'){if(t.price!==input.previous)return fail(409,'El precio ha cambiado.');tx.update(tr,{price:int(input.price,1,MAX_PRICE_MILLS)});}
-      else{if(t.used!==input.oldUsed||t.capacity!==input.oldCapacity)return fail(409,'El saldo ha cambiado. Actualiza los datos.');const capacity=int(input.capacity,1,MAX_VOLUME_ML),used=int(input.used,0,capacity);tx.update(tr,{capacity,used});}
+      else{if(t.used!==input.oldUsed||t.capacity!==input.oldCapacity)return fail(409,'El saldo ha cambiado. Actualiza los datos.');const capacity=int(input.capacity,1,MAX_VOLUME_ML),used=int(input.used,0,capacity);tx.update(tr,{capacity,used,...(t.meterOffset == null ? {} : {meterOffset:t.meterOffset+t.used-used})});}
     });return {ok:true};
   }
   if(action==='add'){

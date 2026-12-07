@@ -37,4 +37,7 @@ if [[ "${TINTORRO_VALIDATE_RULES:-0}" == 1 ]]; then
 fi
 # No publicar un paquete sin iconos y manifiesto.
 for f in index.html sw.js manifest.webmanifest apple-touch-icon.png icon-192.png icon-512.png icon-maskable-512.png; do test -s "out/$f"; done
+if [[ "${PUBLICAR_REGLAS:-false}" == true ]]; then
+  "${firebase_cli[@]}" deploy --only firestore:rules --project "$project" --non-interactive
+fi
 "${firebase_cli[@]}" deploy --only hosting --project "$project" --non-interactive

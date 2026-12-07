@@ -62,7 +62,8 @@ export function TankPanel({view,onDraw}:{view:View;onDraw:()=>void}){
 }
 export function Metrics({view}:{view:View}) {
   const t=view.tank!;
-  return <div className="metrics"><article className="metric"><div><span className="metric-icon"><ArrowUpFromLine size={19}/></span><span>Gasoil consumido</span></div><strong>{litres(t.used)} <small>L</small></strong><p>{t.draws} {t.draws===1?"repostaje registrado":"repostajes registrados"}</p></article><article className="metric"><div><span className="metric-icon yellow"><BadgeEuro size={20}/></span><span>Precio actual</span></div><strong>{unitPrice(t.price)} <small>€/L</small></strong><p>Por litro repostado</p></article></div>;
+  return <div className="metrics"><article className="metric"><div><span className="metric-icon"><Fuel size={19}/></span><span>Contador total del surtidor</span></div>
+    {t.meter===null?<p>Pendiente de lectura inicial</p>:<strong>{litres(t.meter)} <small>L</small></strong>}</article><article className="metric"><div><span className="metric-icon"><ArrowUpFromLine size={19}/></span><span>Litros consumidos a origen</span></div><strong>{litres(t.used)} <small>L</small></strong><p>{t.draws} {t.draws===1?"repostaje registrado":"repostajes registrados"}</p></article><article className="metric"><div><span className="metric-icon yellow"><BadgeEuro size={20}/></span><span>Precio actual</span></div><strong>{unitPrice(t.price)} <small>€/L</small></strong><p>Por litro repostado</p></article></div>;
 }
 export function Row({m}:{m:Movement}){
   const fill=m.kind==="fill";

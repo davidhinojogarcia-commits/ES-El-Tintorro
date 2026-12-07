@@ -22,3 +22,18 @@ test('se rechaza un registro sin consumo asociado y un consumo sin registro',asy
 test('se rechazan el precio o importe falsificado y cambios ajenos al repostaje',async()=>{const db=dbOf('member');await assertFails(draw(db,{cents:0}));await assertFails(draw(db,{price:1,cents:1}));await assertFails(draw(db,{}, {station:'Alterada'}));await assertFails(draw(db,{personId:Q,name:'Responsable'}));});
 test('la desactivación invalida sesiones existentes',async()=>{const admin=dbOf('admin');await assertSucceeds(updateDoc(doc(admin,'people',P),{active:false,linkVersion:2}));await assertFails(getDoc(doc(dbOf('member'),'tank','main')));});
 test('solo administrador ajusta capacidad y consumo, sin saldo negativo',async()=>{const admin=dbOf('admin');await assertSucceeds(updateDoc(doc(admin,'tank','main'),{capacity:1200000,used:900000}));await assertFails(updateDoc(doc(admin,'tank','main'),{used:1200001}));});
+
+test('el contador físico se comparte, solo el responsable lo calibra y el saldo es independiente',async()=>{
+  const adminTank=doc(dbOf('admin'),'tank','main');
+  const member=dbOf('member'), memberTank=doc(member,'tank','main');
+  await assertFails(updateDoc(memberTank,{meterOffset:11658000}));
+  await assertSucceeds(updateDoc(adminTank,{meterOffset:11658000}));
+  const readMeter=async()=>{const t=(await getDoc(memberTank)).data();return t.used+t.meterOffset;};
+  const {strictEqual}=await import('node:assert');
+  strictEqual(await readMeter(),12450000);
+  await assertSucceeds(draw(member));
+  strictEqual(await readMeter(),12460000);
+  await assertFails(updateDoc(adminTank,{used:0}));
+  await assertSucceeds(updateDoc(adminTank,{used:0,meterOffset:12460000}));
+  strictEqual(await readMeter(),12460000);
+});

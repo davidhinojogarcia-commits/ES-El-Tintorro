@@ -1,6 +1,11 @@
 name: Publicar en Firebase Hosting
 on:
   workflow_dispatch:
+    inputs:
+      publicar_reglas:
+        description: Publicar también las reglas de Firestore validadas
+        type: boolean
+        default: false
 permissions:
   contents: read
   id-token: write
@@ -30,6 +35,7 @@ jobs:
           service_account: tintorro-gh-hosting@es-el-tintorro.iam.gserviceaccount.com
       - name: Validar y publicar
         env:
+          PUBLICAR_REGLAS: ${{ inputs.publicar_reglas }}
           TINTORRO_VALIDATE_RULES: "1"
         run: |
           bash -n scripts/publicar-firebase.sh

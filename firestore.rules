@@ -13,6 +13,15 @@ service cloud.firestore {
   function tankAfter() { return getAfter(/databases/$(database)/documents/tank/main).data; }
   function validTank(t) { return t.capacity is int && t.capacity > 0 && t.capacity <= 1000000000 && t.used is int && t.used >= 0 && t.used <= t.capacity && t.price is int && t.price > 0 && t.price <= 100000 && t.station is string && t.station.size() > 0 && t.station.size() <= 50; }
   function movementAfter(id) { return getAfter(/databases/$(database)/documents/movements/$(id)).data; }
+  function validAdminAdjustment(t) {
+    let old = resource.data;
+    let changes = t.diff(old).affectedKeys();
+    let hasMeter = 'meterOffset' in t;
+    let validMeter = hasMeter && t.meterOffset is int && t.used + t.meterOffset >= 0 && t.used + t.meterOffset <= 9007199254740991;
+    return (changes.hasOnly(['meterOffset']) && validMeter) ||
+      (changes.hasOnly(['station','capacity','used','price','meterOffset']) &&
+       (!('meterOffset' in old) ? !hasMeter : validMeter && t.used + t.meterOffset == old.used + old.meterOffset));
+  }
   function pairedDraw(t) { return t.lastMovement is string && !exists(/databases/$(database)/documents/movements/$(t.lastMovement)) && movementAfter(t.lastMovement).kind == 'draw' && t.used == resource.data.used + movementAfter(t.lastMovement).ml && t.draws == resource.data.draws + 1 && t.diff(resource.data).affectedKeys().hasOnly(['used','draws','lastMovement']); }
   function validDraw(id,m) { return m.keys().hasOnly(['kind','personId','name','ml','price','cents','created']) && m.keys().hasAll(['kind','personId','name','ml','price','cents','created']) && m.kind == 'draw' && m.personId is string && (admin() || own(m.personId)) && person(m.personId).active == true && m.name == person(m.personId).name && m.ml is int && m.ml > 0 && m.ml <= 1000000000 && m.price == tankBefore().price && m.cents is int && m.cents >= 0 && m.cents * 10000 <= m.ml * m.price + 5000 && (m.cents + 1) * 10000 > m.ml * m.price + 5000 && m.created == request.time && tankAfter().lastMovement == id && tankAfter().used == tankBefore().used + m.ml && tankAfter().draws == tankBefore().draws + 1 && tankAfter().diff(tankBefore()).affectedKeys().hasOnly(['used','draws','lastMovement']); }
   match /admins/{uid} { allow get: if auth() && request.auth.uid == uid; }
@@ -29,7 +38,7 @@ service cloud.firestore {
   match /invites/{id} { allow read,write: if admin(); }
   match /tank/main {
     allow get: if permitted();
-    allow update: if validTank(request.resource.data) && ((admin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['station','capacity','used','price'])) || (permitted() && pairedDraw(request.resource.data)));
+    allow update: if validTank(request.resource.data) && ((admin() && validAdminAdjustment(request.resource.data)) || (permitted() && pairedDraw(request.resource.data)));
   }
   match /movements/{id} {
     allow get: if admin() || (member() && (resource == null || resource.data.personId == session().personId));
