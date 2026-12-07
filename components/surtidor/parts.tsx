@@ -1,5 +1,5 @@
 "use client";
-import {useEffect,useId,useRef,type ReactNode} from "react";
+import {useEffect,useId,useRef,useState,type FormEvent,type ReactNode} from "react";
 import {ArrowDownToLine, ArrowUpFromLine, BadgeEuro, Check, CircleAlert, Droplet, Droplets, Fuel, Gauge, LockKeyhole, Plus, SlidersHorizontal, Truck, UserRound, X} from "lucide-react";
 import {euro,litres,localDate,unitPrice,type Movement,type View} from "@/lib/surtidor/model";
 
@@ -25,10 +25,34 @@ export function TankDrawing({level=null}:{level?:number|null}){
     <g stroke="currentColor" opacity=".85" strokeWidth="1.5"><path d="M65 47c-14 17-14 59 0 75m101-75c15 17 15 59 0 75M207 77h8v15h-9m9-7h9m-4-7v14"/><path d="M37 67h12m-13 8h7m-8 9h12m-11 9h7m-5 9h10" opacity=".8"/></g>
   </svg>;
 }
-export function Gate({error,onRetry}:{error:string;onRetry:()=>void}){
+export function Gate({error,onRetry,onJoin}:{error:string;onRetry:()=>void;onJoin:(token:string)=>Promise<void>}){
+  const [link,setLink]=useState("");
+  const [invalid,setInvalid]=useState(false);
+  const [busy,setBusy]=useState(false);
+  async function activate(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    let token:string|null;
+    try {
+      const url=new URL(link.trim());
+      token=new URLSearchParams(url.hash.slice(1)).get("acceso");
+      if(url.origin!==location.origin || url.pathname!=="/" || !token) throw new Error();
+    } catch {
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
+    setBusy(true);
+    try { await onJoin(token); } finally { setBusy(false); }
+  }
   return <main className="shell gate"><section className="gate-hero"><div className="gate-text"><div className="eyebrow"><Fuel size={16}/> Depósito compartido</div><h1>Control de gasoil</h1><p>Registra los litros que repostas y consulta su importe desde el móvil.</p></div><div className="gate-tank"><TankDrawing/></div></section>
   {error&&<ErrorNote>{error} <button type="button" className="text-button" onClick={onRetry}>Volver a intentar</button></ErrorNote>}
-  <div className="gate-grid"><section className="card gate-action"><span className="icon-tile"><UserRound size={23}/></span><h2>Voy a repostar</h2><p>Abre el enlace personal que te haya enviado el responsable. Tu móvil recordará a nombre de quién se registra el consumo.</p></section><section className="card gate-action"><span className="icon-tile muted"><SlidersHorizontal size={23}/></span><h2>Gestiono el depósito</h2><p>Entra para configurar el depósito, el precio y dar acceso a las personas que repostan.</p><a className="btn primary" href="/admin" target="_top"><LockKeyhole size={17}/>Acceso del responsable</a></section></div></main>;
+  <div className="gate-grid"><section className="card gate-action"><span className="icon-tile"><UserRound size={23}/></span><h2>Voy a repostar</h2><p>Copia tu enlace personal de WhatsApp y pégalo aquí para activar tu perfil en esta aplicación.</p>
+    <form onSubmit={activate}>
+      <label htmlFor="personal-link">Enlace personal</label>
+      <input id="personal-link" type="password" autoComplete="off" autoCapitalize="none" spellCheck={false} required value={link} onChange={e=>{setLink(e.target.value);setInvalid(false);}}/>
+      {invalid&&<ErrorNote>Copia el enlace completo que te envió el responsable.</ErrorNote>}
+      <button className="btn primary" type="submit" disabled={busy}>{busy?"Activando…":"Activar mi perfil"}</button>
+    </form></section><section className="card gate-action"><span className="icon-tile muted"><SlidersHorizontal size={23}/></span><h2>Gestiono el depósito</h2><p>Entra para configurar el depósito, el precio y dar acceso a las personas que repostan.</p><a className="btn primary" href="/admin" target="_top"><LockKeyhole size={17}/>Acceso del responsable</a></section></div></main>;
 }
 export function TankPanel({view,onDraw}:{view:View;onDraw:()=>void}){
   const t=view.tank!,level=t.stock/t.capacity*100,percent=level===0||level===100?String(level):level<1?"<1":level>99?">99":String(Math.round(level));
