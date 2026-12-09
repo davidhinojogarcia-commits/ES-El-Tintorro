@@ -2,7 +2,8 @@ import {signInAnonymously,signOut} from 'firebase/auth';
 import {collection,doc,getDocFromServer,getDocsFromServer,query,where,runTransaction,setDoc,writeBatch,serverTimestamp,Timestamp,type DocumentData} from 'firebase/firestore';
 import {firebase} from './firebase';
 import {recordedSummary} from './performance.mjs';
-import {EMPTY,MAX_PRICE_MILLS,MAX_VOLUME_ML,amountCents,type View,type Movement,type Member,type Tank} from './model';
+import {balancePatch,rowsInPeriod} from './cycles.mjs';
+import {EMPTY,MAX_PRICE_MILLS,MAX_VOLUME_ML,amountCents,type View,type Movement,type Member,type Tank,type Period,type BalanceEvent} from './model';
 export class ApiError extends Error {constructor(public status:number,message:string){super(message);}}
 export const messageOf=(e:unknown)=>e instanceof Error?e.message:'No se ha podido completar la operación.';
 const fail=(s:number,m:string):never=>{throw new ApiError(s,m);};
@@ -23,7 +24,26 @@ async function actor():Promise<Actor|null>{
 function movementOf(id:string,d:DocumentData):Movement{return {revision:d.revision??0,id,kind:d.kind,personId:d.personId,name:d.name,ml:d.ml,price:d.price,cents:d.cents,created:d.created instanceof Timestamp?d.created.toMillis():d.created};}
 async function movements(a:Actor,filter?:string):Promise<Movement[]>{const {db}=firebase();const who=a.role==='member'?a.id:filter;const c=collection(db,'movements');const snap=await getDocsFromServer(who?query(c,where('personId','==',who)):c);return snap.docs.filter(x=>x.data().voided!==true).map(x=>movementOf(x.id,x.data())).sort((x,y)=>y.created-x.created||y.id.localeCompare(x.id));}
 function page(rows:Movement[],params?:URLSearchParams){const id=params?.get('id'),time=Number(params?.get('time'));if(id)rows=rows.filter(x=>x.created<time||(x.created===time&&x.id<id));const visible=rows.slice(0,35),last=visible.at(-1);return {movements:visible,next:rows.length>35&&last?{time:last.created,id:last.id}:null};}
-async function read(a:Actor):Promise<View>{const {db}=firebase();const [t,p,rows]=await Promise.all([getDocFromServer(doc(db,'tank','main')),a.role==='owner'?getDocsFromServer(collection(db,'people')):getDocFromServer(doc(db,'people',a.id)),movements(a)]);const data=t.data();if(!data)return fail(409,'No se ha restaurado el depósito.');const tank:Tank={station:data.station,capacity:data.capacity,opening:data.opening,price:data.price,stock:data.capacity-data.used,meter:data.meterOffset == null ? null : data.meterOffset + data.used,used:data.used,loads:data.loads,draws:data.draws,started:data.started,viewerOwner:data.viewerOwner};const docs='docs' in p?p.docs:[p],summary=recordedSummary(rows);const members:Member[]=docs.map(x=>{const d=x.data()!;return {id:x.id,name:d.name,active:d.active?1:0,...(summary.people.get(x.id)??{used:0,cost:0,draws:0}),unpriced:summary.unpriced.get(x.id)??0};}).sort((x,y)=>y.active-x.active||x.name.localeCompare(y.name,'es'));return {role:a.role,me:a.id,display:a.name,tank,members,recordedTotals:summary.total,...page(rows)};}
+const millis=(value:unknown):number|null=>value instanceof Timestamp?value.toMillis():typeof value==='number'?value:null;
+function currentPeriod(t:DocumentData):Period{return {number:t.cycleNumber??1,start:millis(t.cycleStart),end:null,opening:t.cycleOpening??null};}
+function eventOf(id:string,d:DocumentData):BalanceEvent{return {id,cycle:d.cycle,start:millis(d.start),at:millis(d.at)!,opening:d.opening,stockBefore:d.stockBefore,stockAfter:d.stockAfter,capacityBefore:d.capacityBefore,capacityAfter:d.capacityAfter,meter:d.meter,usedBefore:d.usedBefore,usedAfter:d.usedAfter,drawsBefore:d.drawsBefore,price:d.price,closes:d.closes,reason:d.reason};}
+async function periodFor(t:DocumentData,id?:string|null):Promise<Period>{
+ if(!id)return currentPeriod(t);
+ if(!uuid.test(id))return fail(400,'Ciclo no válido.');
+ const {db}=firebase(),snap=await getDocFromServer(doc(db,'balanceEvents',id));
+ if(!snap.exists()||snap.data().closes!==true)return fail(404,'No existe ese ciclo cerrado.');
+ const e=eventOf(snap.id,snap.data());return {number:e.cycle,start:e.start,end:e.at,opening:e.opening};
+}
+async function read(a:Actor,archive?:string|null):Promise<View>{
+ const {db}=firebase(),t=await getDocFromServer(doc(db,'tank','main')),data=t.data();if(!data)return fail(409,'No se ha restaurado el depósito.');
+ const period=await periodFor(data,archive);
+ const [p,allRows]=await Promise.all([a.role==='owner'?getDocsFromServer(collection(db,'people')):getDocFromServer(doc(db,'people',a.id)),movements(a)]);
+ const rows=rowsInPeriod(allRows,period.start,period.end) as Movement[];
+ const tank:Tank={station:data.station,capacity:data.capacity,opening:data.opening,price:data.price,stock:data.capacity-data.used,meter:data.meterOffset==null?null:data.meterOffset+data.used,used:data.used,loads:data.loads,draws:data.draws,started:data.started,viewerOwner:data.viewerOwner,cycleNumber:data.cycleNumber??1,cycleStart:millis(data.cycleStart),cycleOpening:data.cycleOpening??null,lastBalanceEvent:data.lastBalanceEvent??'',lastMovement:data.lastMovement??''};
+ const docs='docs' in p?p.docs:[p],summary=recordedSummary(rows);
+ const members:Member[]=docs.map(x=>{const d=x.data()!;return {id:x.id,name:d.name,active:d.active?1:0,...(summary.people.get(x.id)??{used:0,cost:0,draws:0}),unpriced:summary.unpriced.get(x.id)??0};}).sort((x,y)=>y.active-x.active||x.name.localeCompare(y.name,'es'));
+ return {role:a.role,me:a.id,display:a.name,tank,period,members,recordedTotals:summary.total,...page(rows)};
+}
 async function execute(path:string,input?:Record<string,unknown>):Promise<unknown>{
   const {db,auth}=firebase();await auth.authStateReady();
   if(input?.action==='join'){
@@ -34,7 +54,20 @@ async function execute(path:string,input?:Record<string,unknown>):Promise<unknow
   }
   if(input?.action==='leave'){await signOut(auth);return {ok:true};}
   const a=await actor();if(!a){if(input||path)return fail(403,'Abre tu enlace personal.');return EMPTY;}
-  if(!input){const params=new URLSearchParams(path.replace(/^\?/,''));return params.get('view')==='history'?page(await movements(a,params.get('person')||undefined),params):read(a);}
+  if(!input){
+    const params=new URLSearchParams(path.replace(/^\?/,''));
+    if(params.get('view')==='archive'){
+      const snap=await getDocsFromServer(collection(db,'balanceEvents'));
+      return snap.docs.map(x=>eventOf(x.id,x.data())).sort((x,y)=>y.at-x.at||y.id.localeCompare(x.id));
+    }
+    if(params.get('view')==='history'){
+      const t=(await getDocFromServer(doc(db,'tank','main'))).data();if(!t)return fail(409,'Depósito no disponible.');
+      const period=await periodFor(t,params.get('archive'));
+      if(params.has('cycle')&&Number(params.get('cycle'))!==period.number)return fail(409,'El ciclo ha cambiado. Actualiza los datos.');
+      return page(rowsInPeriod(await movements(a,params.get('person')||undefined),period.start,period.end) as Movement[],params);
+    }
+    return read(a,params.get('archive'));
+  }
   const action=input.action, tr=doc(db,'tank','main');
   if(action==='draw'){
     const id=String(input.id??''),personId=a.role==='owner'?String(input.person??a.id):a.id;
@@ -55,6 +88,7 @@ async function execute(path:string,input?:Record<string,unknown>):Promise<unknow
       const m=movement.data(), t=tank.data();
       if(!m || !t || m.kind!=='draw' || (a.role!=='owner' && m.personId!==a.id))
         return fail(403,'Solo puedes corregir tus repostajes.');
+      if(t.cycleStart!=null && (millis(m.created)??-Infinity)<(millis(t.cycleStart)??Infinity))return fail(409,'Este repostaje pertenece a un ciclo cerrado y no puede alterar el saldo actual.');
       if(m.voided || (m.revision??0)!==input.revision)
         return fail(409,'Este repostaje ya ha cambiado. Cierra y actualiza Movimientos.');
       const cancel=input.cancel===true;
@@ -81,11 +115,24 @@ async function execute(path:string,input?:Record<string,unknown>):Promise<unknow
     });
     return {ok:true};
   }
-  if(action==='station'||action==='price'||action==='balances'){
+  if(action==='balances'){
+    const id=String(input.id??'');if(!uuid.test(id))return fail(400,'Operación de saldo no válida.');
+    const capacity=int(input.capacity,1,MAX_VOLUME_ML),stock=int(input.stock,0,capacity),closes=input.closes===true,manual=input.manual===true;
+    await runTransaction(db,async tx=>{
+      const er=doc(db,'balanceEvents',id);const [ts,existing]=await Promise.all([tx.get(tr),tx.get(er)]);const t=ts.data();if(!t)return fail(409,'Depósito no disponible.');
+      if(existing.exists()){const e=existing.data();if(e.capacityAfter===capacity&&e.stockAfter===stock&&e.closes===closes&&e.reason===(manual?'manual':'balance'))return;return fail(409,'La operación ya existe con otros datos.');}
+      if(t.used!==input.oldUsed||t.capacity!==input.oldCapacity||t.draws!==input.oldDraws||(t.lastMovement??'')!==input.oldLastMovement||(t.lastBalanceEvent??'')!==input.oldLastBalanceEvent||(t.cycleNumber??1)!==input.oldCycle)return fail(409,'El depósito ha cambiado. Recarga los valores y confirma de nuevo.');
+      const oldStock=t.capacity-t.used,cycle=t.cycleNumber??1;
+      if(manual?(!closes||capacity!==t.capacity||stock!==oldStock):(capacity===t.capacity&&stock===oldStock||closes&&stock<=oldStock))return fail(400,'Revisa el tipo de ajuste o cierre solicitado.');
+      const at=serverTimestamp(),patch=balancePatch(t as {capacity:number;used:number;meterOffset?:number},capacity,stock);
+      tx.set(er,{cycle,start:t.cycleStart??null,at,opening:t.cycleOpening??null,stockBefore:oldStock,stockAfter:stock,capacityBefore:t.capacity,capacityAfter:capacity,meter:t.meterOffset==null?null:t.used+t.meterOffset,usedBefore:t.used,usedAfter:patch.used,drawsBefore:t.draws,price:t.price,closes,reason:manual?'manual':'balance'});
+      tx.update(tr,{...patch,lastBalanceEvent:id,cycleNumber:cycle+(closes?1:0),cycleStart:closes?at:(t.cycleStart??null),cycleOpening:closes?stock:(t.cycleOpening??null)});
+    });return {ok:true};
+  }
+  if(action==='station'||action==='price'){
     await runTransaction(db,async tx=>{const t=(await tx.get(tr)).data()!;
       if(action==='station'){if(t.station!==input.previous)return fail(409,'El nombre ha cambiado.');tx.update(tr,{station:nameOf(input.station)});}
       else if(action==='price'){if(t.price!==input.previous)return fail(409,'El precio ha cambiado.');tx.update(tr,{price:int(input.price,1,MAX_PRICE_MILLS)});}
-      else{if(t.used!==input.oldUsed||t.capacity!==input.oldCapacity)return fail(409,'El saldo ha cambiado. Actualiza los datos.');const capacity=int(input.capacity,1,MAX_VOLUME_ML),used=int(input.used,0,capacity);tx.update(tr,{capacity,used,...(t.meterOffset == null ? {} : {meterOffset:t.meterOffset+t.used-used})});}
     });return {ok:true};
   }
   if(action==='add'){
