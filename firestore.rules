@@ -19,8 +19,31 @@ service cloud.firestore {
     let hasMeter = 'meterOffset' in t;
     let validMeter = hasMeter && t.meterOffset is int && t.used + t.meterOffset >= 0 && t.used + t.meterOffset <= 9007199254740991;
     return (changes.hasOnly(['meterOffset']) && validMeter) ||
-      (changes.hasOnly(['station','capacity','used','price','meterOffset']) &&
+      (changes.hasOnly(['station','price','meterOffset']) &&
        (!('meterOffset' in old) ? !hasMeter : validMeter && t.used + t.meterOffset == old.used + old.meterOffset));
+  }
+  function validBalanceEvent(e,b,a) {
+    let n=b.get('cycleNumber',1);
+    let start=b.get('cycleStart',null);
+    let opening=b.get('cycleOpening',null);
+    let beforeStock=b.capacity-b.used;
+    let afterStock=a.capacity-a.used;
+    let meter=('meterOffset' in b) ? b.used+b.meterOffset : null;
+    return e.keys().hasOnly(['cycle','start','at','opening','stockBefore','stockAfter','capacityBefore','capacityAfter','meter','usedBefore','usedAfter','drawsBefore','price','closes','reason']) &&
+      e.cycle==n && e.start==start && e.at==request.time && e.opening==opening &&
+      e.stockBefore==beforeStock && e.stockAfter==afterStock && e.capacityBefore==b.capacity && e.capacityAfter==a.capacity &&
+      e.meter==meter && e.usedBefore==b.used && e.usedAfter==a.used && e.drawsBefore==b.draws && e.price==b.price && e.closes is bool &&
+      a.diff(b).affectedKeys().hasOnly(['capacity','used','meterOffset','lastBalanceEvent','cycleNumber','cycleStart','cycleOpening']) &&
+      (meter==null ? !('meterOffset' in a) : 'meterOffset' in a && a.meterOffset is int && a.used+a.meterOffset==meter) &&
+      ((e.reason=='manual' && e.closes && a.capacity==b.capacity && a.used==b.used) ||
+       (e.reason=='balance' && (a.capacity!=b.capacity || a.used!=b.used) && (!e.closes || afterStock>beforeStock))) &&
+      (e.closes ? a.cycleNumber==n+1 && a.cycleStart==request.time && a.cycleOpening==afterStock :
+        a.cycleNumber==n && a.cycleStart==start && a.cycleOpening==opening);
+  }
+  function pairedBalance(a) {
+    let id=a.lastBalanceEvent;
+    return id is string && id.size()==36 && !exists(/databases/$(database)/documents/balanceEvents/$(id)) &&
+      validBalanceEvent(getAfter(/databases/$(database)/documents/balanceEvents/$(id)).data,resource.data,a);
   }
   function pairedDraw(t) { return t.lastMovement is string && !exists(/databases/$(database)/documents/movements/$(t.lastMovement)) && movementAfter(t.lastMovement).kind == 'draw' && t.used == resource.data.used + movementAfter(t.lastMovement).ml && t.draws == resource.data.draws + 1 && t.diff(resource.data).affectedKeys().hasOnly(['used','draws','lastMovement']); }
   function validDraw(id,m) { return m.keys().hasOnly(['kind','personId','name','ml','price','cents','created']) && m.keys().hasAll(['kind','personId','name','ml','price','cents','created']) && m.kind == 'draw' && m.personId is string && (admin() || own(m.personId)) && person(m.personId).active == true && m.name == person(m.personId).name && m.ml is int && m.ml > 0 && m.ml <= 1000000000 && m.price == tankBefore().price && m.cents is int && m.cents >= 0 && m.cents * 10000 <= m.ml * m.price + 5000 && (m.cents + 1) * 10000 > m.ml * m.price + 5000 && m.created == request.time && tankAfter().lastMovement == id && tankAfter().used == tankBefore().used + m.ml && tankAfter().draws == tankBefore().draws + 1 && tankAfter().diff(tankBefore()).affectedKeys().hasOnly(['used','draws','lastMovement']); }
@@ -28,6 +51,7 @@ service cloud.firestore {
     let cancel = updated.get('voided',false);
     let delta = (cancel ? 0 : updated.ml) - old.ml;
     return old.kind == 'draw' && !old.get('voided',false) && delta != 0 &&
+      (before.get('cycleStart',null)==null || (old.created is timestamp && old.created>=before.cycleStart)) &&
       updated.revision == old.get('revision',0) + 1 &&
       after.lastMovement == id && after.used == before.used + delta &&
       after.draws == before.draws - (cancel ? 1 : 0) && after.draws >= 0 &&
@@ -62,7 +86,11 @@ service cloud.firestore {
   match /invites/{id} { allow read,write: if admin(); }
   match /tank/main {
     allow get: if permitted();
-    allow update: if validTank(request.resource.data) && ((admin() && validAdminAdjustment(request.resource.data)) || (permitted() && (pairedDraw(request.resource.data) || pairedCorrection(request.resource.data))));
+    allow update: if validTank(request.resource.data) && ((admin() && (validAdminAdjustment(request.resource.data) || pairedBalance(request.resource.data))) || (permitted() && (pairedDraw(request.resource.data) || pairedCorrection(request.resource.data))));
+  }
+  match /balanceEvents/{id} {
+    allow get,list: if permitted();
+    allow create: if admin() && id.size()==36 && tankAfter().lastBalanceEvent==id && tankBefore().get('lastBalanceEvent','')!=id && validTank(tankAfter()) && validBalanceEvent(request.resource.data,tankBefore(),tankAfter());
   }
   match /movements/{id} {
     allow get: if admin() || (member() && (resource == null || resource.data.personId == session().personId));
