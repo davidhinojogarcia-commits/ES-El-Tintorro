@@ -1,12 +1,13 @@
-export type Member = { id: string; name: string; active: number; used: number; cost: number; draws: number };
+export type Member = { unpriced?:number; id: string; name: string; active: number; used: number; cost: number; draws: number };
 export type Tank = { station:string; capacity: number; opening: number; price: number; stock: number; meter: number | null; used: number; loads: number; draws: number; started: number; viewerOwner: string };
 export type Movement = { revision?: number; id: string; kind: "draw" | "fill"; personId: string; name: string; ml: number; price: number | null; cents: number | null; created: number };
 export type Cursor = { time: number; id: string };
-export type View = { station?:string; role: "guest" | "owner" | "member"; me: string | null; display: string; tank: Tank | null; members: Member[]; movements: Movement[]; next: Cursor | null };
+export type RecordedTotals = { used:number; cost:number; draws:number; unpriced:number };
+export type View = { recordedTotals:RecordedTotals; station?:string; role: "guest" | "owner" | "member"; me: string | null; display: string; tank: Tank | null; members: Member[]; movements: Movement[]; next: Cursor | null };
 export const FIRST_CAPACITY_L = 1000;
 export const MAX_VOLUME_ML = 1_000_000_000;
 export const MAX_PRICE_MILLS = 100_000;
-export const EMPTY: View = { role: "guest", me: null, display: "", tank: null, members: [], movements: [], next: null };
+export const EMPTY: View = { recordedTotals:{used:0,cost:0,draws:0,unpriced:0}, role: "guest", me: null, display: "", tank: null, members: [], movements: [], next: null };
 const currency = new Intl.NumberFormat("es-ES", {style: "currency", currency: "EUR"});
 export const euro = (cents: number) => currency.format(cents / 100);
 const number = new Intl.NumberFormat("es-ES", {maximumFractionDigits: 3, useGrouping: "always"});

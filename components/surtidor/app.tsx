@@ -15,24 +15,27 @@ function Nav({tab,choose,owner,location}:{tab:Tab;choose:(k:Tab)=>void;owner:boo
 }
 function HistoryView({view,filter,setFilter,onCorrect}:{onCorrect:(m:Movement)=>void;view:View;filter:string;setFilter:(v:string)=>void}){
   const [rows,setRows]=useState<Movement[]>([]),[next,setNext]=useState<Cursor|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
-  const first=useRef(true),generation=useRef(0);
+  const generation=useRef(0);
   const load=useCallback(async(cursor?:Cursor)=>{
     const seq=++generation.current;setBusy(true);setError("");const search=new URLSearchParams({view:"history"});
     if(filter)search.set("person",filter);if(cursor){search.set("time",String(cursor.time));search.set("id",cursor.id);}
     try{const result=await call<{movements:Movement[];next:Cursor|null}>("?"+search);if(seq!==generation.current)return;setRows(old=>cursor?[...old,...result.movements]:result.movements);setNext(result.next);}catch(e){if(seq===generation.current)setError(messageOf(e));}finally{if(seq===generation.current)setBusy(false);}
   },[filter]);
+  const m=view.members.find(x=>x.id===(filter||view.me));
+  const historySignature=JSON.stringify(view.movements.map(x=>[x.id,x.revision,x.ml,x.cents,x.created]));
+  const filterSignature=filter?`${m?.used}:${m?.cost}:${m?.draws}:${m?.unpriced}`:"";
   useEffect(()=>{
-    first.current=true;
     if(!filter){generation.current++;setBusy(false);setRows(view.movements);setNext(view.next);setError("");}
     else{setRows([]);setNext(null);void load();}
     return()=>{generation.current++;};
-  },[filter,load,view.movements[0]?.id,view.me]);
-  const m=view.members.find(x=>x.id===(filter||view.me));
-  return <section className="card padded history-card"><div className="section-title"><h2>{filter?m?.name || "Participante":"Historial"}</h2>{view.role==="owner"&&<label className="filter"><span className="sr-only">Filtrar por persona</span><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="">Todas las personas</option>{view.members.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}</div>
-  {(filter||view.role==="member")&&m&&<p className="ledger-totals">{litres(m.used)} L consumidos <span>·</span> {euro(m.cost)} en repostajes</p>}
+  },[filter,load,historySignature,filterSignature,view.me]);
+  const totals=filter?m:view.recordedTotals;
+  return <div className="history-layout"><section className="card padded history-card"><div className="section-title"><h2>{filter?m?.name || "Participante":"Historial"}</h2>{view.role==="owner"&&<label className="filter"><span className="sr-only">Filtrar por persona</span><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="">Todas las personas</option>{view.members.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}</div>
+  {totals&&<div className="ledger-summary" aria-label="Totales de repostajes"><div><small>Litros registrados</small><strong>{litres(totals.used)} L</strong></div><div><small>Importe acumulado</small><strong>{euro(totals.cost)}</strong></div><div><small>Repostajes</small><strong>{totals.draws}</strong></div>{!!totals.unpriced&&<p className="hint">{totals.unpriced} sin importe: solo se suman los importes conocidos.</p>}</div>}
+  {view.role==="owner"&&!filter&&<p className="hint">Totales de movimientos registrados, sin incluir el consumo inicial sin historial.</p>}
   {rows.map(x=><div key={x.id}><Row m={x}/>{x.kind==="draw"&&<button className="text-button" onClick={()=>onCorrect(x)}>Corregir repostaje</button>}</div>)}{!rows.length&&!busy&&!error&&<EmptyState title="Aún no hay movimientos">Los registros aparecerán aquí con su fecha e importe.</EmptyState>}
   {busy&&<p className="hint" role="status">Cargando movimientos…</p>}{error&&<ErrorNote>{error} <button type="button" onClick={()=>load(rows.length&&next?next:undefined)} className="text-button">Reintentar</button></ErrorNote>}
-  {next&&!busy&&!error&&<button className="btn secondary full" onClick={()=>load(next)}>Ver movimientos anteriores</button>}</section>;
+  {next&&!busy&&!error&&<button className="btn secondary full" onClick={()=>load(next)}>Ver movimientos anteriores</button>}</section>{view.role==="owner"&&<section className="card padded history-card"><div className="section-title"><h2>Consumo por usuario</h2><span className="count">{view.members.length}</span></div><p className="hint">Pulsa un usuario para consultar sus movimientos.</p><div className="people-list">{view.members.map(p=><button type="button" className={"person-row ledger-person"+(filter===p.id?" selected":"")} aria-pressed={filter===p.id} key={p.id} onClick={()=>setFilter(filter===p.id?"":p.id)}><span className="avatar">{initial(p.name)}</span><span className="person-name"><strong>{p.name}</strong><small>{p.draws} {p.draws===1?"repostaje":"repostajes"}{!p.active?" · Inactivo":""}{p.unpriced?" · "+p.unpriced+" sin importe":""}</small></span><span className="person-sum"><strong>{litres(p.used)} L</strong><small>{euro(p.cost)}</small></span></button>)}</div></section>}</div>;
 }
 export default function Surtidor(){
   const [view,setView]=useState<View|null>(null),[error,setError]=useState(""),[accessError,setAccessError]=useState(""),[tab,setTab]=useState<Tab>("panel"),[filter,setFilter]=useState(""),[sheet,setSheet]=useState<Sheet|null>(null),[refreshing,setRefreshing]=useState(false);
