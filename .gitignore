@@ -62,3 +62,10 @@ iniciar_tintorro.py
 
 # Credenciales temporales de GitHub Actions para Google Cloud
 gha-creds-*.json
+
+# Generated PWA assets (source: scripts/assets/icon-source.webp)
+/public/icon-192.png
+/public/icon-512.png
+/public/icon-maskable-512.png
+/public/apple-touch-icon.png
+/public/favicon.png
