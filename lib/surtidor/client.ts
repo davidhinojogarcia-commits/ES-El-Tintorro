@@ -75,7 +75,7 @@ async function execute(path:string,input?:Record<string,unknown>):Promise<unknow
     const ml=int(input.ml,1,MAX_VOLUME_ML),price=int(input.price,1,MAX_PRICE_MILLS),mr=doc(db,'movements',id),pr=doc(db,'people',personId);
     const receipt=await runTransaction(db,async tx=>{
       const existing=await tx.get(mr);if(existing.exists()){const m=movementOf(id,existing.data());if(m.personId!==personId||m.kind!=='draw'||m.ml!==ml||m.price!==price)return fail(409,'El movimiento ya está registrado con otros datos.');return m;}
-      const [ts,ps]=await Promise.all([tx.get(tr),tx.get(pr)]);const t=ts.data(),p=ps.data();if(!t||!p?.active)return fail(409,'Acceso no disponible.');if(t.price!==price)return fail(409,'Ha cambiado el precio por litro.');if(ml>t.capacity-t.used)return fail(409,'No quedan esos litros en el depósito.');
+      const [ts,ps]=await Promise.all([tx.get(tr),tx.get(pr)]);const t=ts.data(),p=ps.data();if(!t||!p?.active)return fail(409,'Acceso no disponible.');if(input.cycle!==(t.cycleNumber??1))return fail(409,'Ha cambiado el ciclo de consumo. Cierra y vuelve a abrir el formulario antes de repostar.');if(t.price!==price)return fail(409,'Ha cambiado el precio por litro.');if(ml>t.capacity-t.used)return fail(409,'No quedan esos litros en el depósito.');
       const cents=amountCents(ml,price);const m={kind:'draw' as const,personId,name:p.name,ml,price,cents};tx.set(mr,{...m,created:serverTimestamp()});tx.update(tr,{used:t.used+ml,draws:t.draws+1,lastMovement:id});return null;
     });return {receipt:receipt??movementOf(id,(await getDocFromServer(mr)).data()!)};
   }

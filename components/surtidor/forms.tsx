@@ -18,7 +18,7 @@ export function Setup({display,onDone}:{display:string;onDone:()=>Promise<void>}
   }
   return <main className="shell setup"><div className="setup-intro"><div className="eyebrow dark"><Fuel size={16}/> Puesta en marcha</div><h1>Configura tu depósito</h1><p>Introduce los litros que contiene hoy el bombo. Este será el punto de partida para calcular lo que queda después de cada repostaje.</p><div className="setup-drawing"><TankDrawing/></div></div><form className="card setup-form" onSubmit={submit}><h2>Datos iniciales</h2><NumberField label="Capacidad del bombo" unit="L" value={cap} onChange={setCap}/><NumberField label="Litros que hay ahora" unit="L" value={opening} onChange={setOpening} placeholder="Cantidad actual" hint="Si está vacío, introduce 0."/><NumberField label="Precio del gasoil" unit="€/L" value={price} onChange={setPrice} placeholder="Precio por litro" hint="Puedes usar hasta tres decimales y cambiarlo después."/><div className="field"><label htmlFor="owner-name">Tu nombre</label><input id="owner-name" maxLength={50} autoComplete="given-name" value={name} onChange={e=>setName(e.target.value)}/></div>{error&&<ErrorNote>{error}</ErrorNote>}<button className="btn primary full" disabled={busy}><Check size={18}/>{busy?"Guardando…":"Guardar y abrir el depósito"}</button></form></main>;
 }
-type Draft={id:string;kind:"draw"|"fill";me:string;ml:number;price:number|null;person:string};
+type Draft={cycle?:number;id:string;kind:"draw"|"fill";me:string;ml:number;price:number|null;person:string};
 function getPending(me:string,kind:"draw"|"fill"):Draft|null {
   try{const item=JSON.parse(sessionStorage.getItem("surtidor.draft."+me+"."+kind) || "null") as Draft|null;return item?.me===me && item.kind===kind && typeof item.id==="string" && Number.isSafeInteger(item.ml)?item:null;}catch{return null;}
 }
@@ -28,6 +28,7 @@ function storeDraft(draft:Draft,drop=false){
 export function MovementForm({view,kind,onClose,onSaved,refresh}:{view:View;kind:"draw"|"fill";onClose:()=>void;onSaved:(m:Movement)=>void;refresh:()=>Promise<void>}) {
   const own=view.me!,t=view.tank!,fill=kind==="fill";
   const [savedDraft]=useState(()=>getPending(own,kind));
+  const [formCycle]=useState(t.cycleNumber);
   const pendingRef=useRef<Draft|null>(savedDraft);
   const [raw,setRaw]=useState(savedDraft ? String(savedDraft.ml/1000).replace(".",","):""),[person,setPerson]=useState(savedDraft?.person || own);
   const [quoted,setQuoted]=useState(savedDraft?.price ?? t.price),[error,setError]=useState(""),[busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(!!savedDraft);
@@ -40,10 +41,10 @@ export function MovementForm({view,kind,onClose,onSaved,refresh}:{view:View;kind
     if(!ml || ml>MAX_VOLUME_ML) return setError("Introduce los litros del surtidor. Puedes utilizar hasta tres decimales.");
     if(!uncertain && ml>limit) return setError(fill?"La entrega supera el espacio libre.":"La cantidad supera los litros disponibles.");
     let d=pendingRef.current;
-    if(!d){ d={id:crypto.randomUUID(),me:own,person,ml,kind,price:fill?null:quoted};pendingRef.current=d;storeDraft(d);}
+    if(!d){ d={id:crypto.randomUUID(),cycle:formCycle,me:own,person,ml,kind,price:fill?null:quoted};pendingRef.current=d;storeDraft(d);}
     setBusy(true);
     try {
-      const result=await call<{receipt:Movement}>("",{action:d.kind,id:d.id,person:d.person,ml:d.ml,price:d.price});
+      const result=await call<{receipt:Movement}>("",{action:d.kind,id:d.id,person:d.person,ml:d.ml,price:d.price,cycle:d.cycle??1});
       clearDraft();onSaved(result.receipt);
     } catch(e) {
       setError(messageOf(e));

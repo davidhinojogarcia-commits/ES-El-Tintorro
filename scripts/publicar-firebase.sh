@@ -29,6 +29,11 @@ const pairs={API_KEY:c.apiKey,AUTH_DOMAIN:c.authDomain,PROJECT_ID:c.projectId,AP
 if(Object.values(pairs).some(x=>typeof x!=="string"||!x||/[\r\n]/.test(x)))throw Error("Configuración incompleta");
 writeFileSync(".env.local",Object.entries(pairs).map(([k,v])=>"NEXT_PUBLIC_FIREBASE_"+k+"="+v).join("\n")+"\n",{mode:0o600});
 '
+# 3.2.0 introduce el archivo histórico y requiere desplegar sus reglas.
+# Nunca publicar el frontend de esta versión sin las reglas correspondientes.
+if [[ "$(node -p "require('./package.json').version")" == "3.2.0" && "${PUBLICAR_REGLAS:-false}" != true ]]; then
+  echo "La versión 3.2.0 requiere publicar las reglas de Firestore antes de Hosting."; exit 1
+fi
 npm ci
 npm test
 npm run build
