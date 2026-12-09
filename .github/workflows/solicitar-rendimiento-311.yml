@@ -1,0 +1,22 @@
+name: Solicitar publicación de rendimiento 3.1.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/solicitar-rendimiento-311.yml']
+permissions: {}
+jobs:
+  solicitar:
+    if: github.repository_id == '1485951139' && github.event.before == '1eafb563b7cd1c2f4eca2e3d8ce88b854c78b2db' && github.event.head_commit.message == 'Solicitar publicación de rendimiento 3.1.1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Publicar revisión validada
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/davidhinojogarcia-commits/ES-El-Tintorro/git/ref/heads/main --jq .object.sha)" = "$GITHUB_SHA"
+          gh workflow run publicar-firebase.yml --repo davidhinojogarcia-commits/ES-El-Tintorro --ref main -f publicar_reglas=false
