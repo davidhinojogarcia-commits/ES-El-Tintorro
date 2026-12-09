@@ -1,0 +1,22 @@
+name: Solicitar publicación del color de la barra
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/solicitar-color-deposito.yml']
+permissions: {}
+jobs:
+  solicitar:
+    if: github.repository_id == '1485951139' && github.event.before == '725304cc81519ec8fa1cc10172e092070522acc7' && github.event.head_commit.message == 'Solicitar publicación del color de la barra'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Lanzar una publicación de Hosting
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/davidhinojogarcia-commits/ES-El-Tintorro/git/ref/heads/main --jq .object.sha)" = "$GITHUB_SHA"
+          gh workflow run publicar-firebase.yml --repo davidhinojogarcia-commits/ES-El-Tintorro --ref main -f publicar_reglas=false
