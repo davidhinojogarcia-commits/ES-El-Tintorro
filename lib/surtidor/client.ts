@@ -29,6 +29,7 @@ function currentPeriod(t:DocumentData):Period{return {number:t.cycleNumber??1,st
 function eventOf(id:string,d:DocumentData):BalanceEvent{return {id,cycle:d.cycle,start:millis(d.start),at:millis(d.at)!,opening:d.opening,stockBefore:d.stockBefore,stockAfter:d.stockAfter,capacityBefore:d.capacityBefore,capacityAfter:d.capacityAfter,meter:d.meter,usedBefore:d.usedBefore,usedAfter:d.usedAfter,drawsBefore:d.drawsBefore,price:d.price,closes:d.closes,reason:d.reason};}
 async function periodFor(t:DocumentData,id?:string|null):Promise<Period>{
  if(!id)return currentPeriod(t);
+ if(id==='all')return {number:0,start:null,end:null,opening:null};
  if(!uuid.test(id))return fail(400,'Ciclo no válido.');
  const {db}=firebase(),snap=await getDocFromServer(doc(db,'balanceEvents',id));
  if(!snap.exists()||snap.data().closes!==true)return fail(404,'No existe ese ciclo cerrado.');

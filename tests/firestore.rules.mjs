@@ -89,6 +89,7 @@ test('cierre atómico conserva contador y movimientos; archivo inmutable y priva
  await assertFails(getDoc(doc(dbOf('stranger'),'balanceEvents',E)));
  await assertFails(correct(member,{ml:12000,cents:1512,revision:1},{used:2000,draws:1}));
  await assertFails(correct(admin,{ml:12000,cents:1512,revision:1},{used:2000,draws:1}));
+ await assertFails(correct(admin,{voided:true,revision:1},{used:-10000,draws:0}));
  const fresh='f6666666-6666-4666-8666-666666666666',b=writeBatch(member);
  b.set(doc(member,'movements',fresh),record());b.update(doc(member,'tank','main'),{used:10000,draws:2,lastMovement:fresh});
  await assertSucceeds(b.commit());
@@ -96,6 +97,7 @@ test('cierre atómico conserva contador y movimientos; archivo inmutable y priva
 });
 test('guardar sin reiniciar y cierre manual conservan el saldo y trazabilidad',async()=>{
  const admin=dbOf('admin');
+ await assertFails(balance(admin,1000000,100000,{closes:true}));
  await assertSucceeds(balance(admin,1000000,500000));
  let t=(await getDoc(doc(admin,'tank','main'))).data();
  const {strictEqual}=await import('node:assert');strictEqual(t.cycleNumber,1);strictEqual(t.cycleStart,null);
