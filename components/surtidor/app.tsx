@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {ArrowDownToLine, CalendarDays, Check, ClipboardList, Droplets, Fuel, Gauge, History, List, LogOut, RefreshCw, SlidersHorizontal, Truck, UserRound, Users} from "lucide-react";
 import {call,messageOf} from "@/lib/surtidor/client";
+import {AUTO_REFRESH_MS,allowAutoRefresh} from "@/lib/surtidor/performance.mjs";
 import {EMPTY,euro,litres,localDate,type Cursor,type Member,type Movement,type View} from "@/lib/surtidor/model";
 import {Brand,Dialog,EmptyState,ErrorNote,Gate,Metrics,Receipt,Row,TankPanel,initial} from "./parts";
 import {CorrectDraw,Group,MovementForm,PersonDialog,MeterSettings,StationSettings,PriceForm,Setup,ShareDialog,type LinkInfo} from "./forms";
@@ -37,10 +38,13 @@ export default function Surtidor(){
   const [view,setView]=useState<View|null>(null),[error,setError]=useState(""),[accessError,setAccessError]=useState(""),[tab,setTab]=useState<Tab>("panel"),[filter,setFilter]=useState(""),[sheet,setSheet]=useState<Sheet|null>(null),[refreshing,setRefreshing]=useState(false);
   const [historyVersion,setHistoryVersion]=useState(0);
   const requestId=useRef(0),joinPending=useRef<string|null>(null);
+  const refreshActivity=useRef({pending:0,lastStarted:-Infinity});
   const refresh=useCallback(async()=>{
     const version=++requestId.current;
+    refreshActivity.current.pending++;refreshActivity.current.lastStarted=performance.now();
     try{const state=await call<View>();if(version===requestId.current){setView(state);setError("");} }
     catch(e){if(version===requestId.current)setError(messageOf(e));throw e;}
+    finally{refreshActivity.current.pending--;}
   },[]);
   const start=useCallback(async(personalToken?:string)=>{
     const hash=new URLSearchParams(location.hash.slice(1)),token=personalToken||hash.get("acceso")||joinPending.current;
@@ -54,8 +58,8 @@ export default function Surtidor(){
   useEffect(()=>{void start();const h=()=>{void start();};window.addEventListener("hashchange",h);return()=>window.removeEventListener("hashchange",h);},[start]);
   useEffect(()=>{
     if(!view||view.role==="guest")return;
-    const sync=()=>{if(document.visibilityState==="visible")void refresh().catch(()=>{});};
-    const timer=setInterval(sync,30000);window.addEventListener("focus",sync);window.addEventListener("online",sync);document.addEventListener("visibilitychange",sync);
+    const sync=()=>{if(allowAutoRefresh({...refreshActivity.current,visible:document.visibilityState==="visible",online:navigator.onLine,now:performance.now()}))void refresh().catch(()=>{});};
+    const timer=setInterval(sync,AUTO_REFRESH_MS);window.addEventListener("focus",sync);window.addEventListener("online",sync);document.addEventListener("visibilitychange",sync);
     return()=>{clearInterval(timer);window.removeEventListener("focus",sync);window.removeEventListener("online",sync);document.removeEventListener("visibilitychange",sync);};
   },[view?.role,refresh]);
   useEffect(()=>{if(view?.role==="guest"){setSheet(null);setTab("panel");setFilter("");}},[view?.role]);
