@@ -1,6 +1,6 @@
 {
   "name": "surtidor-el-tintorro",
-  "version": "3.1.4",
+  "version": "3.2.0",
   "private": true,
   "scripts": {
     "build": "node scripts/pwa-icons.mjs && next build --webpack && node scripts/verify-version.mjs && node scripts/verify-icons.mjs",

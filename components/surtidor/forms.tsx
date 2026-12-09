@@ -99,40 +99,41 @@ export function ShareDialog({info,onClose}:{info:LinkInfo;onClose:()=>void}){
 
 export function StationSettings({view,refresh}:{view:View;refresh:()=>Promise<void>}) {
   const tank=view.tank!;
-  const [base,setBase]=useState(tank);
-  const [name,setName]=useState(tank.station);
-  const [capacity,setCapacity]=useState(String(tank.capacity/1000));
-  const [used,setUsed]=useState(String(tank.used/1000));
+  const [base,setBase]=useState(tank),[name,setName]=useState(tank.station),[capacity,setCapacity]=useState(String(tank.capacity/1000)),[stock,setStock]=useState(String(tank.stock/1000));
   const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
-  async function reload() {
-    const current=(await call<View>()).tank!;
-    setBase(current);setCapacity(String(current.capacity/1000));setUsed(String(current.used/1000));setName(current.station);
-    await refresh();
+  const [pending,setPending]=useState<{capacity:number;stock:number;manual:boolean;id:string}|null>(null);
+  function sync(t:typeof tank){setBase(t);setCapacity(String(t.capacity/1000));setStock(String(t.stock/1000));setName(t.station);}
+  async function reload(){const current=(await call<View>()).tank!;sync(current);await refresh();}
+  async function saveName(e:FormEvent){e.preventDefault();if(busy)return;setBusy(true);setError("");setNotice("");try{await call("",{action:"station",station:name,previous:base.station});await reload();setNotice("Nombre guardado.");}catch(e){setError(messageOf(e));}finally{setBusy(false);}}
+  async function commit(p:{capacity:number;stock:number;manual:boolean;id:string},closes:boolean){
+    if(busy)return;setBusy(true);setError("");setNotice("");
+    try{
+      await call("",{action:"balances",...p,closes,oldCapacity:base.capacity,oldUsed:base.used,oldDraws:base.draws,oldLastMovement:base.lastMovement,oldLastBalanceEvent:base.lastBalanceEvent,oldCycle:base.cycleNumber});
+      setPending(null);await reload();setNotice(closes?"Ciclo cerrado y archivado. Nuevo ciclo iniciado.":"Saldo guardado sin reiniciar el ciclo.");
+    }catch(e){setPending(null);setError(messageOf(e));}finally{setBusy(false);}
   }
-  async function save(e:FormEvent,station:boolean) {
-    e.preventDefault();if(busy)return;
-    setError("");setNotice("");setBusy(true);
-    try {
-      if(station){
-        await call("",{action:"station",station:name,previous:base.station});
-        setBase(b=>({...b,station:name.trim().replace(/\s+/g," ")}));
-      }else{
-        const c=milli(capacity),u=milli(used);
-        if(c===null||c<=0||c>MAX_VOLUME_ML||u===null||u>c)throw new Error("El consumo debe estar entre cero y la capacidad del depósito.");
-        await call("",{action:"balances",capacity:c,used:u,oldCapacity:base.capacity,oldUsed:base.used});
-        setBase(b=>({...b,capacity:c,stock:c-u,used:u}));
-      }
-      await refresh();setNotice(station?"Nombre guardado.":"Saldos guardados.");
-    }catch(e){setError(messageOf(e));}finally{setBusy(false);}
+  function prepare(e:FormEvent){e.preventDefault();if(busy)return;setError("");setNotice("");const c=milli(capacity),s=milli(stock);
+    if(c===null||c<=0||c>MAX_VOLUME_ML||s===null||s>c){setError("El saldo debe estar entre cero y la capacidad.");return;}
+    if(c===base.capacity&&s===base.stock){setNotice("No hay cambios de saldo.");return;}
+    const p={capacity:c,stock:s,manual:false,id:crypto.randomUUID()};
+    if(s>base.stock)setPending(p);else void commit(p,false);
   }
   return <section className="card padded"><h2>Estación de servicio</h2>
-    <form className="form" onSubmit={e=>save(e,true)}><div className="field"><label htmlFor="station-name">Nombre de la estación</label><input id="station-name" required maxLength={50} value={name} onChange={e=>setName(e.target.value)}/></div><button className="btn secondary" disabled={busy}>Guardar nombre</button></form>
-    <h2>Saldos del depósito</h2><form className="form" onSubmit={e=>save(e,false)}>
-    <NumberField label="Capacidad del depósito" unit="L" value={capacity} onChange={setCapacity}/><div className="quote"><div><span>Existencias calculadas</span><strong>{litres(Math.max(0,(milli(capacity)??0)-(milli(used)??0)))} L</strong></div><small>Capacidad menos consumo</small></div>
-    <NumberField label="Litros consumidos a origen" unit="L" value={used} onChange={setUsed} hint="Introduce el total acumulado hasta este momento, incluidos los repostajes ya registrados."/>
-    <button className="btn primary" disabled={busy}>Guardar saldos</button></form>
+    <form className="form" onSubmit={saveName}><div className="field"><label htmlFor="station-name">Nombre de la estación</label><input id="station-name" required maxLength={50} value={name} onChange={e=>setName(e.target.value)}/></div><button className="btn secondary" disabled={busy}>Guardar nombre</button></form>
+    <h2>Saldos del depósito</h2><form className="form" onSubmit={prepare}>
+    <NumberField label="Capacidad del depósito" unit="L" value={capacity} onChange={setCapacity}/>
+    <NumberField label="Saldo disponible real" unit="L" value={stock} onChange={setStock} hint="Introduce los litros que contiene el depósito después de la carga o ajuste."/>
+    <div className="quote"><div><span>Saldo actual registrado</span><strong>{litres(base.stock)} L</strong></div><small>Ciclo {base.cycleNumber} · El contador físico no se reinicia.</small></div>
+    <button className="btn primary" disabled={busy}>Guardar saldo</button></form>
+    <button type="button" className="btn secondary full" disabled={busy} onClick={()=>setPending({capacity:base.capacity,stock:base.stock,manual:true,id:crypto.randomUUID()})}>Iniciar nuevo ciclo manualmente</button>
     {notice&&<p role="status">{notice}</p>}{error&&<ErrorNote>{error}</ErrorNote>}
-    <button type="button" className="text-button" disabled={busy} onClick={async()=>{setBusy(true);try{await reload();setError("");setNotice("Datos actualizados.");}catch(e){setError(messageOf(e));}finally{setBusy(false);}}}>Recargar valores actuales</button></section>;
+    <button type="button" className="text-button" disabled={busy} onClick={async()=>{setBusy(true);try{await reload();setError("");setNotice("Datos actualizados.");}catch(e){setError(messageOf(e));}finally{setBusy(false);}}}>Recargar valores actuales</button>
+    {pending&&<Dialog title={pending.manual?"Cerrar ciclo actual":"Aumento del saldo del depósito"} onClose={()=>setPending(null)} busy={busy}>
+      <dl className="details"><div><dt>Saldo anterior</dt><dd>{litres(base.stock)} L</dd></div><div><dt>Nuevo saldo</dt><dd>{litres(pending.stock)} L</dd></div><div><dt>Variación</dt><dd>{pending.stock>=base.stock?"+":""}{litres(pending.stock-base.stock)} L</dd></div></dl>
+      <p className="dialog-copy">Al abrir un nuevo ciclo, los litros, euros y repostajes acumulados pasan a Históricos. El saldo disponible y el contador físico se conservan según los valores indicados.</p>
+      <div className="form stack"><button type="button" className="btn primary full" disabled={busy} onClick={()=>void commit(pending,true)}>{busy?"Guardando…":"Confirmar e iniciar nuevo ciclo"}</button>{!pending.manual&&<button type="button" className="btn secondary full" disabled={busy} onClick={()=>void commit(pending,false)}>Guardar sin reiniciar</button>}<button type="button" className="text-button" disabled={busy} onClick={()=>setPending(null)}>Cancelar</button></div>
+    </Dialog>}
+  </section>;
 }
 
 export function MeterSettings({view,refresh}:{view:View;refresh:()=>Promise<void>}) {
