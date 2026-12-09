@@ -7,7 +7,8 @@ export const FIRST_CAPACITY_L = 1000;
 export const MAX_VOLUME_ML = 1_000_000_000;
 export const MAX_PRICE_MILLS = 100_000;
 export const EMPTY: View = { role: "guest", me: null, display: "", tank: null, members: [], movements: [], next: null };
-export const euro = (cents: number) => new Intl.NumberFormat("es-ES", {style: "currency", currency: "EUR"}).format(cents / 100);
+const currency = new Intl.NumberFormat("es-ES", {style: "currency", currency: "EUR"});
+export const euro = (cents: number) => currency.format(cents / 100);
 const number = new Intl.NumberFormat("es-ES", {maximumFractionDigits: 3, useGrouping: "always"});
 const decimal = new Intl.NumberFormat("es-ES", {minimumFractionDigits: 2, maximumFractionDigits: 3});
 export const litres = (ml: number) => number.format(ml / 1000);
@@ -19,6 +20,8 @@ export function milli(raw: string): number | null {
   const [whole, fraction = ""] = clean.split(".");
   return Number(whole) * 1000 + Number(fraction.padEnd(3, "0"));
 }
+const shortDate = new Intl.DateTimeFormat("es-ES", {timeZone:"Europe/Madrid",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+const longDate = new Intl.DateTimeFormat("es-ES", {timeZone:"Europe/Madrid",day:"numeric",month:"long",year:"numeric",hour:"2-digit",minute:"2-digit"});
 export function localDate(ts: number, long = false) {
-  return new Intl.DateTimeFormat("es-ES", {timeZone: "Europe/Madrid", day:"numeric", month:long?"long":"short",year:long?"numeric":undefined,hour:"2-digit", minute:"2-digit"}).format(ts);
+  return (long?longDate:shortDate).format(ts);
 }

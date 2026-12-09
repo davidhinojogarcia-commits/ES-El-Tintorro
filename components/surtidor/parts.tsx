@@ -2,6 +2,7 @@
 import {useEffect,useId,useRef,useState,type FormEvent,type ReactNode} from "react";
 import {ArrowDownToLine, ArrowUpFromLine, BadgeEuro, Check, CircleAlert, Droplet, Droplets, Fuel, Gauge, LockKeyhole, Plus, SlidersHorizontal, Truck, UserRound, X} from "lucide-react";
 import {euro,litres,localDate,unitPrice,type Movement,type View} from "@/lib/surtidor/model";
+import {fuelBarColor} from "@/lib/surtidor/performance.mjs";
 
 export function Brand({name="E.S. EL TINTORRO"}:{name?:string}){return <div className="brand"><span aria-hidden="true">⛽</span><span>{name}<small>Control de gasoil</small></span></div>;}
 export const initial=(name:string)=>name.trim().split(/\s+/).slice(0,2).map(p=>p.charAt(0)).join("").toLocaleUpperCase("es");
@@ -57,7 +58,7 @@ export function Gate({error,onRetry,onJoin}:{error:string;onRetry:()=>void;onJoi
 export function TankPanel({view,onDraw}:{view:View;onDraw:()=>void}){
   const t=view.tank!,level=t.stock/t.capacity*100,percent=level===0||level===100?String(level):level<1?"<1":level>99?">99":String(Math.round(level));
   return <section className="tank-card" aria-label="Nivel del depósito"><div className="tank-row"><div><div className="eyebrow"><Droplet size={16}/> Gasoil disponible</div><div className="level-number">{litres(t.stock)} <span>L</span></div><p>de {litres(t.capacity)} L de capacidad</p></div><TankDrawing level={level}/></div>
-  <div className="gauge-label"><span>Nivel del depósito</span><strong>{percent} %</strong></div><div className="meter" role="meter" aria-label="Depósito" aria-valuemin={0} aria-valuemax={t.capacity/1000} aria-valuenow={t.stock/1000}><span style={{width:level+"%",backgroundColor:level>60?"#86ef75":level>=35?"#facc15":level>=15?"#fb923c":"#f87171",transition:"width .25s ease, background-color .25s ease"}}/></div>
+  <div className="gauge-label"><span>Nivel del depósito</span><strong>{percent} %</strong></div><div className="meter" role="meter" aria-label="Depósito" aria-valuemin={0} aria-valuemax={t.capacity/1000} aria-valuenow={t.stock/1000}><span style={{width:level+"%",backgroundColor:fuelBarColor(level),transition:"width .25s ease, background-color .25s ease"}}/></div>
   <button className="btn lime" onClick={onDraw} disabled={t.stock<=0}><Plus size={19}/>{t.stock<=0?"Depósito vacío":"Registrar repostaje"}</button></section>;
 }
 export function Metrics({view}:{view:View}) {
