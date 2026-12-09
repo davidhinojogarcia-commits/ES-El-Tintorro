@@ -1,0 +1,34 @@
+name: Comprobar versión pública 3.1.3
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verificar-version-313.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository_id == '1485951139' && github.event.before == '4ccc41fa5de0228319761eefa040b65c6c3ae624' && github.event.head_commit.message == 'Comprobar versión 3.1.3 publicada'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Comprobar HTML servido por Firebase, sin autenticación
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const origin='https://es-el-tintorro.web.app';
+          for(const path of ['/','/admin/']){
+            const res=await fetch(origin+path,{cache:'no-store',signal:AbortSignal.timeout(20000)});
+            assert.equal(res.status,200);
+            const html=await res.text();
+            assert.ok(html.includes('data-app-version="3.1.3"'));
+            assert.ok(html.includes('>v3.1.3</footer>'));
+            console.log(path+' HTTP 200; versión visible 3.1.3 confirmada');
+          }
+          const res=await fetch(origin+'/manifest.webmanifest',{signal:AbortSignal.timeout(20000)});
+          assert.equal(res.status,200);
+          assert.equal((await res.json()).display,'standalone');
+          console.log('Manifiesto PWA correcto');
+          JS
